@@ -43,7 +43,8 @@ An unofficial **TWiLight Menu++** mod adding a standalone **`3DS Enhanced`** the
 5. *(Optional — Virtual Console users)* If you see a *Virtual Console add-on out of date* message, update the `extras/config.*.ini` files from the matching TWiLight Menu++ `Virtual Console (DSi or Flashcard)` add-on folder so GB/GBC/NES/SNES/etc. ROMs keep showing up.
 
 ## Custom Sound Effects (DMCA-Safe, Optional)
-No copyrighted audio is shipped. Without a custom bank, `3DS Enhanced` automatically falls back to stock TWiLight Menu++ DSi sound effects.
+To avoid distributing copyrighted Nintendo audio, **no proprietary sound bank is included** in public builds of `3DS Enhanced`.  
+If you do not provide a custom `sfx.bin`, TWiLight Menu++ automatically falls back to its built-in DSi sound effects.
 
 To use your own 16-bit PCM `.wav` files (e.g., dumped from your own console):
 ```bash
