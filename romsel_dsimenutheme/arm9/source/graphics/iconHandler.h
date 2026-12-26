@@ -15,13 +15,30 @@
 #define GRID3DS_PITCH_X 44
 #define GRID3DS_PITCH_Y 44
 
-// Static 32x32 edge-peek banks for 3DS Enhanced left (col -1) and right (col +5) columns.
+// Static 32x32 edge-peek banks for 3DS Enhanced left (col -1) and right (col +cols) columns.
 // 6 * 512 B = 3.0 KB total Bank A VRAM (allocated only for ETheme3DSEnhanced).
 #define ICON_PEEK_BANKS 6
 #define ICON_PEEK_LEFT_BANK(row)  (row)
 #define ICON_PEEK_RIGHT_BANK(row) (GRID3DS_ROWS + (row))
 #define ICON_PEEK_BASE NDS_ICON_BANK_COUNT
 #define IS_PEEK_BANK_IDX(i) ((i) >= ICON_PEEK_BASE && (i) < ICON_PEEK_BASE + ICON_PEEK_BANKS)
+
+// Extra static 32x32 zoom banks for 3DS Enhanced 4-row view so all 60 page items
+// stay resident simultaneously (15 main + 6 peek + 39 zoom = 60 unique banks).
+// 39 * 512 B = 19.5 KB Bank A VRAM (allocated dynamically only in 4-row mode).
+#define ICON_ZOOM_BANKS 39
+#define ICON_ZOOM_BASE (ICON_PEEK_BASE + ICON_PEEK_BANKS)
+#define IS_ZOOM_BANK_IDX(i) ((i) >= ICON_ZOOM_BASE && (i) < ICON_ZOOM_BASE + ICON_ZOOM_BANKS)
+
+extern bool zoomBanksReady;
+bool setIconZoomMode(bool direct40);
+
+// Max entries per page (60 for 3DS Enhanced, 40 for all stock themes).
+// Cache arrays are sized PAGE_ARRAY_SIZE to leave room for MOVING_APP_SLOT.
+#ifndef MAX_PAGE_ITEMS
+#define MAX_PAGE_ITEMS 60
+#define PAGE_ARRAY_SIZE (MAX_PAGE_ITEMS + 1)
+#endif
 
 // Maximum number of icon texture banks reserved in arrays (15 for 3DS 5x3 grid).
 // Runtime iconManagerInit() only uploads VRAM for activeIconGridBanks + 1
@@ -33,10 +50,10 @@
 extern int activeIconGridBanks;
 
 // Slot reserved in every per-title cache array (gameTid[], bnrSysSettings[],
-// customIcon[], bnriconTile[], ... -- all sized 41) for the app being carried in
-// move mode. It is NOT the app'''s index in the list: that keeps counting past 40
-// on later pages, and indexing the caches with it reads out of bounds.
-#define MOVING_APP_SLOT 40
+// customIcon[], bnriconTile[], ... -- all sized PAGE_ARRAY_SIZE) for the app being
+// carried in move mode. It is NOT the app's index in the list: that keeps counting
+// past the page size on later pages, and indexing the caches with it reads out of bounds.
+#define MOVING_APP_SLOT MAX_PAGE_ITEMS
 
 // Dedicated bank for the app being dragged in move mode (cache MOVING_APP_SLOT).
 #define ICON_MOVING_BANK ICON_GRID_BANKS
@@ -77,7 +94,9 @@ static inline bool vramSafeToUnmap() {
  */
 const glImage* getIcon(int num);
 const glImage* getPeekIcon(int peekIdx);
+const glImage* getZoomIcon(int zoomIdx);
 void glLoadPeekIcon(int peekIdx, const u16 *palette, const u8 *tiles);
+void glLoadZoomIcon(int zoomIdx, const u16 *palette, const u8 *tiles);
 
 /**
  * Allocates and initializes the VRAM locations for

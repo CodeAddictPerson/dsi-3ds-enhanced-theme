@@ -95,6 +95,14 @@ extern vector<char *> argarray;
 
 int file_count = 0;
 int last_used_box = 0;
+static inline int pageItems() {
+	return ms().is3DSEnhanced() ? MAX_PAGE_ITEMS : 40;
+}
+
+static inline int pageLastIdx() {
+	return pageItems() - 1;
+}
+
 static int fileStartPos = 0; // The position of the first thing that is not a directory.
 bool backFound = false;
 
@@ -158,6 +166,8 @@ extern void createSaveFile(const char* savePath, const bool isHomebrew, const ch
 extern bool rocketVideo_playVideo;
 extern bool rocketVideo_topVisible;
 extern bool rocketVideo_weaveRefill;
+extern u32 rotatingCubesLoaded;
+extern uint boxArtWidth, boxArtHeight;
 
 extern void bgOperations(bool waitFrame);
 
@@ -223,9 +233,9 @@ bool nameEndsWith(const std::string_view name, const std::vector<std::string_vie
 
 void recalculateBoxesCount() {
 	if (ms().hideEmptyBoxes)
-		last_used_box = std::clamp(file_count-1-PAGENUM*40, 0, 39);
+		last_used_box = std::clamp(file_count-1-PAGENUM*pageItems(), 0, pageLastIdx());
 	else
-		last_used_box = 39;
+		last_used_box = pageLastIdx();
 }
 
 bool dirEntryPredicate(const DirEntry &lhs, const DirEntry &rhs) {
@@ -250,8 +260,8 @@ void updateDirectoryContents(vector<DirEntry> &dirContents) {
 
 	if ((PAGENUM > 0) && !lockOutDirContentBlankFilling) {
 		for (int p = 0; p < PAGENUM; p++) {
-			for (int i = 0; i < 40; i++) {
-				dirContents.insert(dirContents.begin() + i + (p * 40), {"", false, i + (p * 40), false});
+			for (int i = 0; i < pageItems(); i++) {
+				dirContents.insert(dirContents.begin() + i + (p * pageItems()), {"", false, i + (p * pageItems()), false});
 			}
 			dirContentBlankFilled[p] = true;
 		}
@@ -260,16 +270,16 @@ void updateDirectoryContents(vector<DirEntry> &dirContents) {
 
 	char str[12] = {0};
 	CIniFile twlmDirInfo("dirInfo.twlm.ini");
-	int currentPos = PAGENUM*40;
-	for (int i = 0; i < 40; i++) {
-		sprintf(str, "%d", i+(PAGENUM*40));
+	int currentPos = PAGENUM*pageItems();
+	for (int i = 0; i < pageItems(); i++) {
+		sprintf(str, "%d", i+(PAGENUM*pageItems()));
 		std::string filename = twlmDirInfo.GetString("LIST", str, "");
 
 		if (filename != "") {
 			if (dirContentBlankFilled[PAGENUM]) {
-				dirContents.erase(dirContents.begin() + i + (PAGENUM * 40));
+				dirContents.erase(dirContents.begin() + i + (PAGENUM * pageItems()));
 			}
-			dirContents.insert(dirContents.begin() + i + (PAGENUM * 40), {filename, false, currentPos, false});
+			dirContents.insert(dirContents.begin() + i + (PAGENUM * pageItems()), {filename, false, currentPos, false});
 			currentPos++;
 		} else {
 			break;
@@ -337,7 +347,7 @@ void getDirectoryContents(std::vector<DirEntry> &dirContents, const std::vector<
 
 			bool emplaceBackDirContent = false;
 			if (ms().showDirectories) {
-				if (!backFound && (pent->d_type == DT_DIR) && (strcmp(pent->d_name, "..") == 0)) {
+				if (!backFound && !ms().is3DSEnhanced() && (pent->d_type == DT_DIR) && (strcmp(pent->d_name, "..") == 0)) {
 					backFound = true;
 					backPos = file_count;
 					file_count++;
@@ -518,45 +528,73 @@ void displayNowLoading(void) {
 static void refreshGrid3DSPeekIcons(const std::vector<DirEntry> &entries, int scrollCol) {
 	if (!ms().is3DSEnhanced())
 		return;
+	const Grid3DSLayout &L = grid3DSLayout();
+	// 4/5/6-row views keep all 40 page items resident in permanent banks 0..39.
+	if (L.rows >= 4)
+		return;
 	const int leftCol = scrollCol - 1;
 	if (leftCol >= 0) {
-		for (int row = 0; row < GRID3DS_ROWS; row++) {
-			const int pos = leftCol * GRID3DS_ROWS + row;
-			const int idx = pos + PAGENUM * 40;
-			if (pos >= 0 && pos <= 39 && idx < file_count && idx < (int)entries.size()) {
+		for (int row = 0; row < L.rows; row++) {
+			const int pos = leftCol * L.rows + row;
+			const int idx = pos + PAGENUM * pageItems();
+			if (pos >= 0 && pos <= pageLastIdx() && idx < file_count && idx < (int)entries.size()) {
 				iconUpdatePeek(entries[idx].isDirectory, entries[idx].name.c_str(), pos, ICON_PEEK_LEFT_BANK(row));
 			}
 		}
 	}
-	const int rightCol = scrollCol + GRID3DS_COLS;
-	for (int row = 0; row < GRID3DS_ROWS; row++) {
-		const int pos = rightCol * GRID3DS_ROWS + row;
-		const int idx = pos + PAGENUM * 40;
-		if (pos >= 0 && pos <= 39 && idx < file_count && idx < (int)entries.size()) {
+	const int rightCol = scrollCol + L.cols;
+	for (int row = 0; row < L.rows; row++) {
+		const int pos = rightCol * L.rows + row;
+		const int idx = pos + PAGENUM * pageItems();
+		if (pos >= 0 && pos <= pageLastIdx() && idx < file_count && idx < (int)entries.size()) {
 			iconUpdatePeek(entries[idx].isDirectory, entries[idx].name.c_str(), pos, ICON_PEEK_RIGHT_BANK(row));
 		}
 	}
 }
 
+static inline int effectiveScrollCol3DS(int dev) {
+	return (pendingScrollCol3DS >= 0) ? pendingScrollCol3DS : grid3DSScrollCol[dev];
+}
+
+static inline int calcGrid3DSScrollCol(int curPos, int lastUsedBox, int curScroll) {
+	const Grid3DSLayout &L = grid3DSLayout();
+	const int maxScroll = grid3DSMaxScrollCol(lastUsedBox);
+	const int curCol = std::max(0, curPos) / L.rows;
+	if (curCol < curScroll)
+		curScroll = curCol;
+	else if (curCol >= curScroll + L.cols)
+		curScroll = curCol - (L.cols - 1);
+	return std::clamp(curScroll, 0, maxScroll);
+}
+
 static void refreshGridIcons(const std::vector<DirEntry> &entries, int centre, bool waitVBlank) {
 	int first, last;
 	if (ms().is3DSEnhanced()) {
+		const Grid3DSLayout &L = grid3DSLayout();
+		pendingScrollCol3DS = -1;
 		grid3DSEnsureVisible(centre, last_used_box);
-		first = grid3DSScrollCol[ms().secondaryDevice] * GRID3DS_ROWS;
-		last = std::min(first + GRID3DS_VISIBLE - 1, 39);
+		if (L.rows >= 4) {
+			first = 0;
+			last = pageLastIdx();
+		} else {
+			first = grid3DSScrollCol[ms().secondaryDevice] * L.rows;
+			last = std::min(first + L.cols * L.rows - 1, pageLastIdx());
+		}
 	} else {
 		first = std::max(centre - ICON_GRID_MAX_OFFSET, 0);
-		last = std::min(centre + ICON_GRID_MAX_OFFSET, 39);
+		last = std::min(centre + ICON_GRID_MAX_OFFSET, pageLastIdx());
 	}
 
+	const bool direct40 = (ms().is3DSEnhanced() && grid3DSRows >= 4);
 	for (int pos = first; pos <= last; pos++) {
-		const int idx = pos + PAGENUM * 40;
+		const int idx = pos + PAGENUM * pageItems();
 		// idx only increases, so nothing further can be in range.
 		if (idx >= file_count || idx >= (int)entries.size())
 			break;
 		if (waitVBlank)
 			bgOperations(true);
-		iconUpdate(entries[idx].isDirectory, entries[idx].name.c_str(), pos);
+		if (direct40) iconUpdateZoomDirect(entries[idx].isDirectory, entries[idx].name.c_str(), pos);
+		else iconUpdate(entries[idx].isDirectory, entries[idx].name.c_str(), pos);
 	}
 	if (ms().is3DSEnhanced()) {
 		refreshGrid3DSPeekIcons(entries, grid3DSScrollCol[ms().secondaryDevice]);
@@ -564,15 +602,24 @@ static void refreshGridIcons(const std::vector<DirEntry> &entries, int centre, b
 }
 
 // Loads only the icon banks newly exposed when the 3DS grid window moves
-// between horizontal scroll columns. Shared columns keep their banks because a
-// slot's bank is its absolute grid position modulo the 15 visible banks.
+// between horizontal scroll columns. Stages main + peek banks atomically so
+// execDeferredIconUpdates() commits the new scroll column only once every bank
+// for the destination window is in VRAM (zero edge flicker/glitch).
 static void refreshGrid3DSWindowDelta(const std::vector<DirEntry> &entries, int oldCol, int newCol) {
 	if (oldCol == newCol)
 		return;
-	const int oldFirst = oldCol * GRID3DS_ROWS;
-	const int newFirst = newCol * GRID3DS_ROWS;
-	const int oldLast = std::min(oldFirst + GRID3DS_VISIBLE - 1, 39);
-	const int newLast = std::min(newFirst + GRID3DS_VISIBLE - 1, 39);
+	const Grid3DSLayout &L = grid3DSLayout();
+	// In 4/5/6-row views, all 40 page items stay permanently loaded in VRAM.
+	if (L.rows >= 4) {
+		pendingScrollCol3DS = newCol;
+		return;
+	}
+	setIconStagingBusy(true);
+	const int oldFirst = oldCol * L.rows;
+	const int newFirst = newCol * L.rows;
+	const int winSize = L.cols * L.rows;
+	const int oldLast = std::min(oldFirst + winSize - 1, pageLastIdx());
+	const int newLast = std::min(newFirst + winSize - 1, pageLastIdx());
 	const int from = std::min(oldFirst, newFirst);
 	const int to = std::max(oldLast, newLast);
 	for (int pos = from; pos <= to; pos++) {
@@ -580,12 +627,60 @@ static void refreshGrid3DSWindowDelta(const std::vector<DirEntry> &entries, int 
 		const bool nowVisible = (pos >= newFirst && pos <= newLast);
 		if (!nowVisible || wasVisible)
 			continue;
-		const int idx = pos + PAGENUM * 40;
+		const int idx = pos + PAGENUM * pageItems();
 		if (idx >= file_count || idx >= (int)entries.size())
 			break;
 		iconUpdate(entries[idx].isDirectory, entries[idx].name.c_str(), pos);
 	}
 	refreshGrid3DSPeekIcons(entries, newCol);
+	if (ms().is3DSEnhanced()) {
+		pendingScrollCol3DS = newCol;
+	}
+	setIconStagingBusy(false);
+}
+
+static void setGrid3DSRows(int newRows, const std::vector<DirEntry> &entries) {
+	const int maxRows = zoomBanksReady ? 4 : 3;
+	const int clamped = std::clamp(newRows, 1, maxRows);
+	if (clamped == grid3DSRows) {
+		snd().playEdge();
+		return;
+	}
+	const int dev = ms().secondaryDevice;
+	zoomAnimFromL = grid3DSLayout();
+	zoomAnimFromScrollCol = grid3DSScrollCol[dev];
+	zoomAnimFromScrollPx = grid3DSScrollPx[dev];
+	zoomAnimActive = false;
+	const bool prevDirect40 = (grid3DSRows >= 4);
+	const bool nextDirect40 = (clamped >= 4);
+	if (prevDirect40 != nextDirect40) {
+		setIconStagingBusy(true);
+		zoomModeSwapping = true;
+		const bool ok = setIconZoomMode(nextDirect40);
+		if (!ok) {
+			zoomModeSwapping = false;
+			setIconStagingBusy(false);
+			snd().playWrong();
+			return;
+		}
+		resetIconLoadedFlags(true, true, nextDirect40);
+		setIconStagingBusy(false);
+		zoomModeSwapping = false;
+	}
+	snd().playUiBtn();
+	grid3DSRows = clamped;
+	pendingScrollCol3DS = -1;
+	const Grid3DSLayout &L = grid3DSLayout();
+	grid3DSEnsureVisible(CURPOS, last_used_box);
+	grid3DSScrollPx[dev] = grid3DSScrollCol[dev] * L.pitchX;
+	cursor3DSSnap = true;
+	refreshGridIcons(entries, CURPOS, false);
+	// Flush newly staged icon banks (especially after 3<->4 VRAM swap) so frame 0 of the zoom morph is crisp.
+	for (int f = 0; f < 4 && hasPendingIconUpdates(); f++) {
+		swiWaitForVBlank();
+	}
+	zoomAnimFrame = 0;
+	zoomAnimActive = true;
 }
 
 static int boxArtDelay3DS = 0;
@@ -600,13 +695,13 @@ static void move3DSCursor(int newPos, const std::vector<DirEntry> &entries) {
 	}
 
 	const int dev = ms().secondaryDevice;
-	const int oldScroll = grid3DSScrollCol[dev];
+	const int oldScroll = effectiveScrollCol3DS(dev);
 	CURPOS = clamped;
-	grid3DSEnsureVisible(CURPOS, last_used_box);
+	const int newScroll = calcGrid3DSScrollCol(CURPOS, last_used_box, oldScroll);
 
-	// Update only newly exposed center banks + side-peek banks when the column scrolls.
-	if (grid3DSScrollCol[dev] != oldScroll) {
-		refreshGrid3DSWindowDelta(entries, oldScroll, grid3DSScrollCol[dev]);
+	// Stage newly exposed center banks + side-peek banks atomically before advancing scrollCol.
+	if (newScroll != oldScroll) {
+		refreshGrid3DSWindowDelta(entries, oldScroll, newScroll);
 	}
 
 	waitForNeedToPlayStopSound = 1;
@@ -614,19 +709,20 @@ static void move3DSCursor(int newPos, const std::vector<DirEntry> &entries) {
 	bannerTextShown = false;
 	edgeBumpSoundPlayed = false;
 	boxArtDelay3DS = 0;
+	zoomAnimActive = false;
 
 	if (boxArtLoaded) {
-		if (!rocketVideo_topVisible)
+		if (!rocketVideo_topVisible || (ms().is3DSEnhanced() && !rotatingCubesLoaded))
 			clearBoxArt();
 		resumeRotatingCubesVideo();
 		boxArtLoaded = false;
 	}
 
-	if (CURPOS + PAGENUM * 40 < (int)entries.size()) {
+	if (CURPOS + PAGENUM * pageItems() < (int)entries.size()) {
 		currentBg = 1;
 		showSTARTborder = true;
-		titleUpdate(entries[CURPOS + PAGENUM * 40].isDirectory,
-					entries[CURPOS + PAGENUM * 40].name,
+		titleUpdate(entries[CURPOS + PAGENUM * pageItems()].isDirectory,
+					entries[CURPOS + PAGENUM * pageItems()].name,
 					CURPOS);
 		bannerTextShown = true;
 	} else {
@@ -634,13 +730,13 @@ static void move3DSCursor(int newPos, const std::vector<DirEntry> &entries) {
 		currentBg = 0;
 		showSTARTborder = true;
 		bannerTextShown = false;
-		if (!rocketVideo_topVisible)
+		if (boxArtWidth != 0 && boxArtHeight != 0 && (!rocketVideo_topVisible || (ms().is3DSEnhanced() && !rotatingCubesLoaded)))
 			clearBoxArt();
 		boxArtLoaded = false;
 	}
 
 	if (movingApp == -1) {
-		if (grid3DSScrollCol[dev] != oldScroll)
+		if (newScroll != oldScroll)
 			snd().playScroll();
 		else
 			snd().playSelect();
@@ -668,9 +764,9 @@ static void moveHeldCursor(bool right, const std::vector<DirEntry> &entries) {
 
 	// Same one-entry refresh as moveCursor, including the clamp to 39.
 	const int pos = CURPOS + (right ? ICON_GRID_MAX_OFFSET : -ICON_GRID_MAX_OFFSET);
-	if (pos >= 0 && pos <= 39 && pos + PAGENUM * 40 < (int)entries.size()) {
-		iconUpdate(entries[pos + PAGENUM * 40].isDirectory,
-				   entries[pos + PAGENUM * 40].name.c_str(), pos);
+	if (pos >= 0 && pos <= pageLastIdx() && pos + PAGENUM * pageItems() < (int)entries.size()) {
+		iconUpdate(entries[pos + PAGENUM * pageItems()].isDirectory,
+				   entries[pos + PAGENUM * pageItems()].name.c_str(), pos);
 	}
 
 	titleboxXdest[ms().secondaryDevice] = CURPOS * titleboxXspacing;
@@ -708,11 +804,11 @@ void moveCursor(bool right, const std::vector<DirEntry> dirContents, int maxEntr
 
 		if (movingApp == -1) {
 			clearText(false);
-			if (CURPOS + PAGENUM * 40 < (int)dirContents.size()) {
+			if (CURPOS + PAGENUM * pageItems() < (int)dirContents.size()) {
 				if (ms().theme != TWLSettings::EThemeSaturn)
 					currentBg = 1;
-				titleUpdate(dirContents[CURPOS + PAGENUM * 40].isDirectory,
-							dirContents[CURPOS + PAGENUM * 40].name,
+				titleUpdate(dirContents[CURPOS + PAGENUM * pageItems()].isDirectory,
+							dirContents[CURPOS + PAGENUM * pageItems()].name,
 							CURPOS);
 			} else {
 				if (ms().theme != TWLSettings::EThemeSaturn)
@@ -737,9 +833,9 @@ void moveCursor(bool right, const std::vector<DirEntry> dirContents, int maxEntr
 		// is the moving app's own cache, so an unclamped pos would clobber the
 		// carried entry (pos == 40) or run off the end (pos == 41/42).
 		int pos = CURPOS + (right ? ICON_GRID_MAX_OFFSET : -ICON_GRID_MAX_OFFSET);
-		if (pos >= 0 && pos <= 39 && pos + PAGENUM * 40 < (int)dirContents.size()) {
-			iconUpdate(dirContents[pos + PAGENUM * 40].isDirectory,
-						dirContents[pos + PAGENUM * 40].name.c_str(),
+		if (pos >= 0 && pos <= pageLastIdx() && pos + PAGENUM * pageItems() < (int)dirContents.size()) {
+			iconUpdate(dirContents[pos + PAGENUM * pageItems()].isDirectory,
+						dirContents[pos + PAGENUM * pageItems()].name.c_str(),
 						pos);
 		}
 
@@ -812,7 +908,7 @@ void moveCursor(bool right, const std::vector<DirEntry> dirContents, int maxEntr
 	while (!ms().is3DSTheme() && (titleboxXdest[ms().secondaryDevice] != titleboxXpos[ms().secondaryDevice]) && !(keysHeld() & KEY_TOUCH))
 		swiWaitForVBlank();
 
-	if (movingApp == -1 && CURPOS + PAGENUM * 40 < (int)dirContents.size())
+	if (movingApp == -1 && CURPOS + PAGENUM * pageItems() < (int)dirContents.size())
 		showSTARTborder = true;
 	edgeBumpSoundPlayed = false;
 	needToPlayStopSound = true;
@@ -822,7 +918,12 @@ void moveCursor(bool right, const std::vector<DirEntry> dirContents, int maxEntr
 void updateBoxArt(void) {
 	if (!boxArtFound) return;
 	showSTARTborder = true;
-	if (ms().theme == TWLSettings::EThemeHBL || ms().macroMode || boxArtLoaded) return;
+	if (ms().theme == TWLSettings::EThemeHBL || ms().macroMode) return;
+	if (ms().is3DSEnhanced() && boxArtLoaded) {
+		tex().tickBoxArtFade3DS();
+		return;
+	}
+	if (boxArtLoaded) return;
 	if (!ms().is3DSEnhanced() && !ms().showBoxArt) return;
 
 	// While holding or rapidly tapping D-pad on real DSi hardware, defer SD boxart
@@ -1011,10 +1112,10 @@ void launchPictochat(const vector<DirEntry>& dirContents) {
 				}
 			}
 		}
-		if (CURPOS + PAGENUM * 40 < (int)dirContents.size()) {
+		if (CURPOS + PAGENUM * pageItems() < (int)dirContents.size()) {
 			titleUpdate(
-				dirContents[CURPOS + PAGENUM * 40].isDirectory,
-				dirContents[CURPOS + PAGENUM * 40].name,
+				dirContents[CURPOS + PAGENUM * pageItems()].isDirectory,
+				dirContents[CURPOS + PAGENUM * pageItems()].name,
 				CURPOS
 			);
 		}
@@ -1177,10 +1278,10 @@ void launchDownloadPlay(const vector<DirEntry>& dirContents) {
 				}
 			}
 		}
-		if (CURPOS + PAGENUM * 40 < (int)dirContents.size()) {
+		if (CURPOS + PAGENUM * pageItems() < (int)dirContents.size()) {
 			titleUpdate(
-				dirContents[CURPOS + PAGENUM * 40].isDirectory,
-				dirContents[CURPOS + PAGENUM * 40].name,
+				dirContents[CURPOS + PAGENUM * pageItems()].isDirectory,
+				dirContents[CURPOS + PAGENUM * pageItems()].name,
 				CURPOS
 			);
 		}
@@ -1354,10 +1455,10 @@ void launchInternetBrowser(const vector<DirEntry>& dirContents) {
 				}
 			}
 		}
-		if (CURPOS + PAGENUM * 40 < (int)dirContents.size()) {
+		if (CURPOS + PAGENUM * pageItems() < (int)dirContents.size()) {
 			titleUpdate(
-				dirContents[CURPOS + PAGENUM * 40].isDirectory,
-				dirContents[CURPOS + PAGENUM * 40].name,
+				dirContents[CURPOS + PAGENUM * pageItems()].isDirectory,
+				dirContents[CURPOS + PAGENUM * pageItems()].name,
 				CURPOS
 			);
 		}
@@ -3173,10 +3274,10 @@ void getFileInfo(SwitchState scrn, vector<vector<DirEntry>> dirContents, bool re
 	}
 	if (reSpawnBoxes)
 		spawnedtitleboxes = 0;
-	for (int i = 0; i < 40; i++) {
-		if (i + PAGENUM * 40 < file_count) {
-			isDirectory[i] = dirContents[scrn][i + PAGENUM * 40].isDirectory;
-			const std::string &std_romsel_filename = dirContents[scrn][i + PAGENUM * 40].name;
+	for (int i = 0; i < pageItems(); i++) {
+		if (i + PAGENUM * pageItems() < file_count) {
+			isDirectory[i] = dirContents[scrn][i + PAGENUM * pageItems()].isDirectory;
+			const std::string &std_romsel_filename = dirContents[scrn][i + PAGENUM * pageItems()].name;
 			getGameInfo(isDirectory[i], std_romsel_filename.c_str(), i);
 
 			if (isDirectory[i]) {
@@ -3197,11 +3298,11 @@ void getFileInfo(SwitchState scrn, vector<vector<DirEntry>> dirContents, bool re
 				if (dsiFeatures() && !ms().macroMode && ms().showBoxArt == 2 && ms().theme != TWLSettings::EThemeHBL) {
 					snprintf(boxArtPath, sizeof(boxArtPath), "%s:/_nds/TWiLightMenu/boxart/%s.bmp",
 							 sys().isRunFromSD() ? "sd" : "fat",
-							 dirContents[scrn][i + PAGENUM * 40].name.c_str());
+							 dirContents[scrn][i + PAGENUM * pageItems()].name.c_str());
 					if (access(boxArtPath, F_OK) != 0) {
 						snprintf(boxArtPath, sizeof(boxArtPath), "%s:/_nds/TWiLightMenu/boxart/%s.png",
 								 sys().isRunFromSD() ? "sd" : "fat",
-								 dirContents[scrn][i + PAGENUM * 40].name.c_str());
+								 dirContents[scrn][i + PAGENUM * pageItems()].name.c_str());
 					}
 					if (!isDirectory[i] && (bnrRomType[i] == 0) && (access(boxArtPath, F_OK) != 0)) {
 						if (access(boxArtPath, F_OK) != 0) {
@@ -3221,7 +3322,7 @@ void getFileInfo(SwitchState scrn, vector<vector<DirEntry>> dirContents, bool re
 			if (reSpawnBoxes)
 				spawnedtitleboxes++;
 
-			progressBarLength += (200/((file_count - (PAGENUM*40)) > 40 ? 40 : (file_count - (PAGENUM*40))));
+			progressBarLength += (200/((file_count - (PAGENUM*pageItems())) > pageItems() ? pageItems() : (file_count - (PAGENUM*pageItems()))));
 			if (progressBarLength > 192) progressBarLength = 192;
 			bgOperations(false);
 		}
@@ -3280,7 +3381,7 @@ static int minInsertSlot() {
 // The last slot holding a real entry -- the same clamp the keypad gesture passes to
 // moveCursor() as maxEntry.
 static int maxInsertSlot(const std::vector<DirEntry> &entries) {
-	return std::min(last_used_box, (int)entries.size() - 1 - PAGENUM * 40);
+	return std::min(last_used_box, (int)entries.size() - 1 - PAGENUM * pageItems());
 }
 
 // Lift the app under the cursor out of the row. followStylus slides it across to the
@@ -3293,7 +3394,7 @@ static MoveModeState beginMoveMode(SwitchState scrn, const std::vector<std::vect
 	clearText();
 	updateText(false);
 	mkdir(sys().isRunFromSD() ? "sd:/_nds/TWiLightMenu/extras" : "fat:/_nds/TWiLightMenu/extras", 0777);
-	movingApp = (PAGENUM * 40) + (CURPOS);
+	movingApp = (PAGENUM * pageItems()) + (CURPOS);
 	titleboxXspacing = MOVE_SPACING;
 	titleboxXdest[ms().secondaryDevice] = titleboxXpos[ms().secondaryDevice] = CURPOS * titleboxXspacing;
 
@@ -3330,7 +3431,7 @@ static bool moveModePageFlip(bool forward, bool landAtEnd, SwitchState scrn,
 				std::vector<std::vector<DirEntry>> &dirContents,
 				const std::vector<std::string_view> &extensionList,
 				const MoveModeState &mv) {
-	if (forward ? !(file_count > 40 + PAGENUM * 40) : !(PAGENUM > 0)) {
+	if (forward ? !(file_count > pageItems() + PAGENUM * pageItems()) : !(PAGENUM > 0)) {
 		snd().playWrong();
 		return false;
 	}
@@ -3412,7 +3513,7 @@ static void endMoveMode(SwitchState scrn, std::vector<std::vector<DirEntry>> &di
 		writeBannerText(STR_PLEASE_WAIT, STR_PLEASE_WAIT);
 		updateText(false);
 
-		int dest = CURPOS + (PAGENUM * 40);
+		int dest = CURPOS + (PAGENUM * pageItems());
 
 		DirEntry entry = dirContents[scrn][movingApp];
 		dirContents[scrn].erase(dirContents[scrn].begin() + movingApp);
@@ -3447,7 +3548,7 @@ static MoveModeState beginMoveMode3DS(SwitchState scrn, const std::vector<std::v
 	showSTARTborder = true;
 	clearText();
 	updateText(false);
-	movingApp = (PAGENUM * 40) + CURPOS;
+	movingApp = (PAGENUM * pageItems()) + CURPOS;
 	movingAppIsDir = dirContents[scrn][movingApp].isDirectory;
 	getGameInfo(dirContents[scrn][movingApp].isDirectory,
 		    dirContents[scrn][movingApp].name.c_str(), -1);
@@ -3470,7 +3571,7 @@ static void endMoveMode3DS(SwitchState scrn, std::vector<std::vector<DirEntry>> 
 		writeBannerText(STR_PLEASE_WAIT, STR_PLEASE_WAIT);
 		updateText(false);
 
-		const int dest = CURPOS + (PAGENUM * 40);
+		const int dest = CURPOS + (PAGENUM * pageItems());
 		DirEntry entry = dirContents[scrn][movingApp];
 		dirContents[scrn].erase(dirContents[scrn].begin() + movingApp);
 		dirContents[scrn].insert(dirContents[scrn].begin() + dest, entry);
@@ -3547,7 +3648,7 @@ static bool previousPage(SwitchState scrn, vector<vector<DirEntry>> dirContents)
 }
 
 static bool nextPage(SwitchState scrn, vector<vector<DirEntry>> dirContents) {
-	if (CURPOS == (file_count - 1) - PAGENUM * 40 && !showRshoulder) {
+	if (CURPOS == (file_count - 1) - PAGENUM * pageItems() && !showRshoulder) {
 		snd().playWrong();
 		return false;
 	}
@@ -3566,7 +3667,7 @@ static bool nextPage(SwitchState scrn, vector<vector<DirEntry>> dirContents) {
 		titleboxXdest[ms().secondaryDevice] = 0;
 		titlewindowXdest[ms().secondaryDevice] = 0;
 	} else {
-		CURPOS = (file_count - 1) - PAGENUM * 40;
+		CURPOS = (file_count - 1) - PAGENUM * pageItems();
 		if (CURPOS < 0) CURPOS = 0;
 		titleboxXdest[ms().secondaryDevice] = CURPOS * titleboxXspacing;
 		titlewindowXdest[ms().secondaryDevice] = CURPOS * 5;
@@ -3902,8 +4003,8 @@ std::string browseForFile(const std::vector<std::string_view> extensionList) {
 	getDirectoryContents(dirContents[scrn], extensionList);
 	const int parentPosition = parentSelection.restore(dirContents[scrn]);
 	if (parentPosition >= 0) {
-		PAGENUM = parentPosition / 40;
-		CURPOS = parentPosition % 40;
+		PAGENUM = parentPosition / pageItems();
+		CURPOS = parentPosition % pageItems();
 		recalculateBoxesCount();
 		settingsChanged = true;
 		titleboxXpos[ms().secondaryDevice] = titleboxXdest[ms().secondaryDevice] = CURPOS * titleboxXspacing;
@@ -3948,7 +4049,7 @@ std::string browseForFile(const std::vector<std::string_view> extensionList) {
 		if (ms().is3DSEnhanced()) {
 			keysSetRepeat(15, 5); // Comfortable 3DS-like hold delay & repeat speed
 			cursor3DSSnap = true;
-			if (CURPOS + PAGENUM * 40 < (int)dirContents[scrn].size()) {
+			if (CURPOS + PAGENUM * pageItems() < (int)dirContents[scrn].size()) {
 				showSTARTborder = true;
 			}
 		}
@@ -3988,7 +4089,7 @@ std::string browseForFile(const std::vector<std::string_view> extensionList) {
 		while (1) {
 			if (!stopSoundPlayed) {
 				if (ms().theme == TWLSettings::EThemeDSi &&
-					 CURPOS + PAGENUM * 40 <= ((int)dirContents[scrn].size() - 1)) {
+					 CURPOS + PAGENUM * pageItems() <= ((int)dirContents[scrn].size() - 1)) {
 					needToPlayStopSound = true;
 				}
 				stopSoundPlayed = true;
@@ -3996,7 +4097,7 @@ std::string browseForFile(const std::vector<std::string_view> extensionList) {
 
 			if (!shouldersRendered) {
 				showLshoulder = (PAGENUM != 0);
-				showRshoulder = (file_count > 40 + PAGENUM * 40);
+				showRshoulder = (file_count > pageItems() + PAGENUM * pageItems());
 				if (ms().theme != TWLSettings::EThemeHBL) {
 					tex().drawShoulders(showLshoulder, showRshoulder);
 				}
@@ -4017,9 +4118,9 @@ std::string browseForFile(const std::vector<std::string_view> extensionList) {
 				}
 				touchRead(&touch);
 
-				boxArtFound = ((CURPOS + PAGENUM * 40) < ((int)dirContents[scrn].size()));
+				boxArtFound = ((CURPOS + PAGENUM * pageItems()) < ((int)dirContents[scrn].size()));
 				if (boxArtFound) {
-					boxArtFilename = dirContents[scrn].at(CURPOS + PAGENUM * 40).name.c_str();
+					boxArtFilename = dirContents[scrn].at(CURPOS + PAGENUM * pageItems()).name.c_str();
 				}
 				updateBoxArt();
 				if (ms().theme < 4 || ms().is3DSEnhanced()) {
@@ -4034,12 +4135,12 @@ std::string browseForFile(const std::vector<std::string_view> extensionList) {
 					printSmall(false, 4, 4, (showLshoulder ? STR_L_PREV : STR_L), Alignment::left, FontPalette::overlay);
 					printSmall(false, 256-4, 4, (showRshoulder ? STR_NEXT_R : STR_R), Alignment::right, FontPalette::overlay);
 				}
-				if (CURPOS + PAGENUM * 40 < ((int)dirContents[scrn].size())) {
+				if (CURPOS + PAGENUM * pageItems() < ((int)dirContents[scrn].size())) {
 					currentBg = (ms().theme == TWLSettings::EThemeSaturn ? 0 : 1), displayBoxArt = ms().showBoxArt;
 					if (!bannerTextShown) {
 						clearText();
-						titleUpdate(dirContents[scrn].at(CURPOS + PAGENUM * 40).isDirectory,
-								dirContents[scrn].at(CURPOS + PAGENUM * 40).name, CURPOS);
+						titleUpdate(dirContents[scrn].at(CURPOS + PAGENUM * pageItems()).isDirectory,
+								dirContents[scrn].at(CURPOS + PAGENUM * pageItems()).name, CURPOS);
 						bannerTextShown = true;
 					}
 					if ((infoCheckTimer < 30) && !isNdz[CURPOS] && (bnrRomType[CURPOS] == 0) && (isHomebrew[CURPOS] == 0)) {
@@ -4047,11 +4148,11 @@ std::string browseForFile(const std::vector<std::string_view> extensionList) {
 							infoCheckTimer++;
 							if (infoCheckTimer == 30) {
 								if (!dsiBinariesChecked) {
-									hasDsiBinaries = checkDsiBinaries(dirContents[scrn].at(CURPOS + PAGENUM * 40).name.c_str(), CURPOS);
+									hasDsiBinaries = checkDsiBinaries(dirContents[scrn].at(CURPOS + PAGENUM * pageItems()).name.c_str(), CURPOS);
 								}
 								dsiBinariesChecked = true;
-								if (!apChecked && checkIfShowAPMsg(dirContents[scrn].at(CURPOS + PAGENUM * 40).name)) {
-									hasAP = checkRomAP(dirContents[scrn].at(CURPOS + PAGENUM * 40).name.c_str(), CURPOS);
+								if (!apChecked && checkIfShowAPMsg(dirContents[scrn].at(CURPOS + PAGENUM * pageItems()).name)) {
+									hasAP = checkRomAP(dirContents[scrn].at(CURPOS + PAGENUM * pageItems()).name.c_str(), CURPOS);
 								}
 								apChecked = true;
 							}
@@ -4069,7 +4170,8 @@ std::string browseForFile(const std::vector<std::string_view> extensionList) {
 						}
 					}
 				} else {
-					if (displayBoxArt && !rocketVideo_topVisible) {
+					if ((displayBoxArt || (ms().is3DSEnhanced() && boxArtWidth != 0 && boxArtHeight != 0))
+							&& (!rocketVideo_topVisible || (ms().is3DSEnhanced() && !rotatingCubesLoaded))) {
 						clearBoxArt();
 						displayBoxArt = false;
 					}
@@ -4108,11 +4210,12 @@ std::string browseForFile(const std::vector<std::string_view> extensionList) {
 			buttonArrowTouched[1] = ((keysHeld() & KEY_TOUCH) && touch.py > 171 && touch.px > 236);
 
 			if (ms().is3DSEnhanced()) {
+				const Grid3DSLayout &L = grid3DSLayout();
 				if (held & KEY_LEFT) {
-					if (CURPOS < GRID3DS_ROWS && PAGENUM > 0) {
+					if (CURPOS < L.rows && PAGENUM > 0) {
 						if (previousPage(scrn, dirContents)) break;
 					} else {
-						move3DSCursor(CURPOS - GRID3DS_ROWS, dirContents[scrn]);
+						move3DSCursor(CURPOS - L.rows, dirContents[scrn]);
 					}
 					dsiBinariesChecked = false;
 					apChecked = false;
@@ -4120,10 +4223,10 @@ std::string browseForFile(const std::vector<std::string_view> extensionList) {
 					dsiWareRAMLimitMsgPrepped = false;
 					infoCheckTimer = 0;
 				} else if (held & KEY_RIGHT) {
-					if (CURPOS + GRID3DS_ROWS > last_used_box && file_count > (PAGENUM + 1) * 40) {
+					if (CURPOS + L.rows > last_used_box && file_count > (PAGENUM + 1) * pageItems()) {
 						if (nextPage(scrn, dirContents)) break;
 					} else {
-						move3DSCursor(CURPOS + GRID3DS_ROWS, dirContents[scrn]);
+						move3DSCursor(CURPOS + L.rows, dirContents[scrn]);
 					}
 					dsiBinariesChecked = false;
 					apChecked = false;
@@ -4148,39 +4251,39 @@ std::string browseForFile(const std::vector<std::string_view> extensionList) {
 					// Left curved scroll arrow tab
 					pressed3DSUI = 3;
 					pressed3DSUITimer = 9;
-					if (grid3DSScrollCol[ms().secondaryDevice] > 0) {
-						move3DSCursor(CURPOS - GRID3DS_ROWS, dirContents[scrn]);
+					if (effectiveScrollCol3DS(ms().secondaryDevice) > 0) {
+						move3DSCursor(CURPOS - L.rows, dirContents[scrn]);
 					} else if (PAGENUM > 0) {
 						if (previousPage(scrn, dirContents)) break;
 					}
 				} else if ((pressed & KEY_TOUCH) && touch.py >= 55 && touch.py <= 135 && touch.px > 236) {
 					// Right curved scroll arrow tab
-					if (grid3DSScrollCol[ms().secondaryDevice] < grid3DSMaxScrollCol(last_used_box)) {
+					if (effectiveScrollCol3DS(ms().secondaryDevice) < grid3DSMaxScrollCol(last_used_box)) {
 						pressed3DSUI = 4;
 						pressed3DSUITimer = 9;
-						move3DSCursor(CURPOS + GRID3DS_ROWS, dirContents[scrn]);
-					} else if (file_count > (PAGENUM + 1) * 40) {
+						move3DSCursor(CURPOS + L.rows, dirContents[scrn]);
+					} else if (file_count > (PAGENUM + 1) * pageItems()) {
 						pressed3DSUI = 4;
 						pressed3DSUITimer = 9;
 						if (nextPage(scrn, dirContents)) break;
 					}
-				} else if ((pressed & KEY_TOUCH) && touch.px >= GRID3DS_ORIGIN_X && touch.px < GRID3DS_ORIGIN_X + GRID3DS_COLS * GRID3DS_PITCH_X
-						&& touch.py >= GRID3DS_ORIGIN_Y && touch.py < GRID3DS_ORIGIN_Y + GRID3DS_ROWS * GRID3DS_PITCH_Y) {
+				} else if ((pressed & KEY_TOUCH) && touch.px >= L.originX && touch.px < L.originX + L.cols * L.pitchX
+						&& touch.py >= L.originY && touch.py < L.originY + L.rows * L.pitchY) {
 					// 3DS grid touch: tap to select/launch, horizontal swipe to scroll the tray,
 					// or hold on a tile to pick it up and drag it to another slot.
 					const int dev = ms().secondaryDevice;
 					const touchPosition startTouch = touch;
 					const int startScroll = grid3DSScrollPx[dev];
-					const int maxScrollPx = grid3DSMaxScrollCol(last_used_box) * GRID3DS_PITCH_X;
-					const int tapCol = (startTouch.px - GRID3DS_ORIGIN_X + startScroll) / GRID3DS_PITCH_X;
-					const int tapRow = (startTouch.py - GRID3DS_ORIGIN_Y) / GRID3DS_PITCH_Y;
-					const int tapTarget = tapCol * GRID3DS_ROWS + tapRow;
+					const int maxScrollPx = grid3DSMaxScrollCol(last_used_box) * L.pitchX;
+					const int tapCol = (startTouch.px - L.originX + startScroll) / L.pitchX;
+					const int tapRow = (startTouch.py - L.originY) / L.pitchY;
+					const int tapTarget = tapCol * L.rows + tapRow;
 
 					const bool canLift = !dirInfoIniFound
 						&& ms().sortMethod == TWLSettings::ESortCustom
 						&& tapTarget >= minInsertSlot()
 						&& tapTarget <= maxInsertSlot(dirContents[scrn])
-						&& tapTarget + PAGENUM * 40 < (int)dirContents[scrn].size();
+						&& tapTarget + PAGENUM * pageItems() < (int)dirContents[scrn].size();
 
 					int gesture = 0; // 0 = tap, 1 = swipe scroll, 2 = tile drag
 					int holdFrames = 0;
@@ -4220,10 +4323,9 @@ std::string browseForFile(const std::vector<std::string_view> extensionList) {
 						if (gesture == 1) {
 							const int sp = std::clamp(startScroll - dx, 0, maxScrollPx);
 							grid3DSScrollPx[dev] = sp;
-							const int newCol = std::clamp(sp / GRID3DS_PITCH_X, 0, grid3DSMaxScrollCol(last_used_box));
-							if (newCol != grid3DSScrollCol[dev]) {
-								const int oldCol = grid3DSScrollCol[dev];
-								grid3DSScrollCol[dev] = newCol;
+							const int newCol = std::clamp(sp / L.pitchX, 0, grid3DSMaxScrollCol(last_used_box));
+							const int oldCol = effectiveScrollCol3DS(dev);
+							if (newCol != oldCol) {
 								refreshGrid3DSWindowDelta(dirContents[scrn], oldCol, newCol);
 								snd().playScroll();
 							}
@@ -4235,15 +4337,14 @@ std::string browseForFile(const std::vector<std::string_view> extensionList) {
 								autoScrollDelay--;
 							if (autoScrollDelay == 0) {
 								const int maxCol = grid3DSMaxScrollCol(last_used_box);
+								const int oldCol = effectiveScrollCol3DS(dev);
 								int scrollDir = 0;
-								if (touch.px < 12 && grid3DSScrollCol[dev] > 0)
+								if (touch.px < 12 && oldCol > 0)
 									scrollDir = -1;
-								else if (touch.px > 244 && grid3DSScrollCol[dev] < maxCol)
+								else if (touch.px > 244 && oldCol < maxCol)
 									scrollDir = 1;
 								if (scrollDir != 0) {
-									const int oldCol = grid3DSScrollCol[dev];
-									grid3DSScrollCol[dev] += scrollDir;
-									refreshGrid3DSWindowDelta(dirContents[scrn], oldCol, grid3DSScrollCol[dev]);
+									refreshGrid3DSWindowDelta(dirContents[scrn], oldCol, oldCol + scrollDir);
 									autoScrollDelay = 14;
 									snd().playScroll();
 								}
@@ -4252,11 +4353,11 @@ std::string browseForFile(const std::vector<std::string_view> extensionList) {
 							const int lo = minInsertSlot();
 							const int hi = maxInsertSlot(dirContents[scrn]);
 							if (hi >= lo) {
-								int absCol = (touch.px - GRID3DS_ORIGIN_X + grid3DSScrollPx[dev] + GRID3DS_PITCH_X / 2) / GRID3DS_PITCH_X;
-								int row = (touch.py - GRID3DS_ORIGIN_Y) / GRID3DS_PITCH_Y;
-								row = std::clamp(row, 0, GRID3DS_ROWS - 1);
-								absCol = std::clamp(absCol, 0, grid3DSMaxScrollCol(last_used_box) + GRID3DS_COLS - 1);
-								const int target = std::clamp(absCol * GRID3DS_ROWS + row, lo, hi);
+								int absCol = (touch.px - L.originX + grid3DSScrollPx[dev] + L.pitchX / 2) / L.pitchX;
+								int row = (touch.py - L.originY) / L.pitchY;
+								row = std::clamp(row, 0, L.rows - 1);
+								absCol = std::clamp(absCol, 0, grid3DSMaxScrollCol(last_used_box) + L.cols - 1);
+								const int target = std::clamp(absCol * L.rows + row, lo, hi);
 								if (target != CURPOS)
 									move3DSCursor(target, dirContents[scrn]);
 							}
@@ -4264,12 +4365,11 @@ std::string browseForFile(const std::vector<std::string_view> extensionList) {
 					}
 
 					if (gesture == 1) {
-						const int targetCol = std::clamp((grid3DSScrollPx[dev] + GRID3DS_PITCH_X / 2) / GRID3DS_PITCH_X,
+						const int targetCol = std::clamp((grid3DSScrollPx[dev] + L.pitchX / 2) / L.pitchX,
 										 0, grid3DSMaxScrollCol(last_used_box));
-						const bool snapColChanged = (targetCol != grid3DSScrollCol[dev]);
+						const int oldCol = effectiveScrollCol3DS(dev);
+						const bool snapColChanged = (targetCol != oldCol);
 						if (snapColChanged) {
-							const int oldCol = grid3DSScrollCol[dev];
-							grid3DSScrollCol[dev] = targetCol;
 							refreshGrid3DSWindowDelta(dirContents[scrn], oldCol, targetCol);
 						}
 						grid3DSScrollDrag = false;
@@ -4289,7 +4389,7 @@ std::string browseForFile(const std::vector<std::string_view> extensionList) {
 						infoCheckTimer = 0;
 					} else {
 						// Tap tile inside 5x3 grid: allow selecting empty slots (like real 3DS), launch only populated items
-						if (tapTarget >= 0 && tapTarget <= last_used_box && tapTarget <= 39) {
+						if (tapTarget >= 0 && tapTarget <= last_used_box && tapTarget <= pageLastIdx()) {
 							if (tapTarget == CURPOS) {
 								if (tapTarget < spawnedtitleboxes) {
 									gameTapped = bannerTextShown && showSTARTborder && isDirectory[tapTarget];
@@ -4320,7 +4420,7 @@ std::string browseForFile(const std::vector<std::string_view> extensionList) {
 				checkedDSiWareCompatibleB4DS = false;
 				dsiWareRAMLimitMsgPrepped = false;
 				infoCheckTimer = 0;
-			} else if ((pressed & KEY_UP) && (PAGENUM > 0 || CURPOS > 0 || !backFound) && (ms().theme != TWLSettings::EThemeSaturn && ms().theme != TWLSettings::EThemeHBL) && !dirInfoIniFound && (ms().sortMethod == 4) && (CURPOS + PAGENUM * 40 < ((int)dirContents[scrn].size()))) { // Move apps (DSi & 3DS themes)
+			} else if ((pressed & KEY_UP) && (PAGENUM > 0 || CURPOS > 0 || !backFound) && (ms().theme != TWLSettings::EThemeSaturn && ms().theme != TWLSettings::EThemeHBL) && !dirInfoIniFound && (ms().sortMethod == 4) && (CURPOS + PAGENUM * pageItems() < ((int)dirContents[scrn].size()))) { // Move apps (DSi & 3DS themes)
 				MoveModeState mv = beginMoveMode(scrn, dirContents, /* followStylus = */ false, 0);
 
 				while (1) {
@@ -4342,8 +4442,8 @@ std::string browseForFile(const std::vector<std::string_view> extensionList) {
 							moveCursor(false, dirContents[scrn]);
 						}
 					} else if (held & KEY_RIGHT) {
-						if (CURPOS + (PAGENUM * 40) < (int)dirContents[scrn].size() - 1) {
-							moveCursor(true, dirContents[scrn], dirContents[scrn].size() - 1 - PAGENUM * 40);
+						if (CURPOS + (PAGENUM * pageItems()) < (int)dirContents[scrn].size() - 1) {
+							moveCursor(true, dirContents[scrn], dirContents[scrn].size() - 1 - PAGENUM * pageItems());
 						} else if (ms().theme != TWLSettings::EThemeSaturn && !edgeBumpSoundPlayed) {
 							snd().playWrong();
 							edgeBumpSoundPlayed = true;
@@ -4399,11 +4499,11 @@ std::string browseForFile(const std::vector<std::string_view> extensionList) {
 						refreshGridIcons(scrn, dirContents, CURPOS, false);
 					}
 
-					if (CURPOS + PAGENUM * 40 < ((int)dirContents[scrn].size())) {
+					if (CURPOS + PAGENUM * pageItems() < ((int)dirContents[scrn].size())) {
 						currentBg = 1;
 						clearText();
-						titleUpdate(dirContents[scrn][CURPOS + PAGENUM * 40].isDirectory,
-									dirContents[scrn][CURPOS + PAGENUM * 40].name,
+						titleUpdate(dirContents[scrn][CURPOS + PAGENUM * pageItems()].isDirectory,
+									dirContents[scrn][CURPOS + PAGENUM * pageItems()].name,
 									CURPOS);
 						bannerTextShown = true;
 						updateText(false);
@@ -4422,7 +4522,7 @@ std::string browseForFile(const std::vector<std::string_view> extensionList) {
 				bannerTextShown = false;
 				settingsChanged = true;
 				touch = startTouch;
-				if (CURPOS + PAGENUM * 40 < ((int)dirContents[scrn].size()))
+				if (CURPOS + PAGENUM * pageItems() < ((int)dirContents[scrn].size()))
 					showSTARTborder = true;
 			} else if ((pressed & KEY_TOUCH) && !ms().is3DSEnhanced() && touch.py > 76 && touch.py < (ms().theme == TWLSettings::EThemeDSi ? 164 : 144)) { // Dragging icons
 				touchPosition startTouch = touch;
@@ -4446,7 +4546,7 @@ std::string browseForFile(const std::vector<std::string_view> extensionList) {
 						&& ms().theme != TWLSettings::EThemeSaturn && ms().theme != TWLSettings::EThemeHBL
 						&& (PAGENUM > 0 || CURPOS > 0 || !backFound)
 						&& startTouch.px >= 96 && startTouch.px < 160 // the moveBy == 0 band below
-						&& CURPOS + PAGENUM * 40 < ((int)dirContents[scrn].size());
+						&& CURPOS + PAGENUM * pageItems() < ((int)dirContents[scrn].size());
 
 				int holdFrames = 0;
 				while (1) {
@@ -4523,7 +4623,7 @@ std::string browseForFile(const std::vector<std::string_view> extensionList) {
 							// fade, a directory re-read and 40 banner loads.
 							const bool forward = (touch.px >= SCREEN_WIDTH - MOVE_EDGE_PX);
 							const bool pinned = forward ? (CURPOS >= hi) : (CURPOS <= lo);
-							const bool canFlip = forward ? (file_count > 40 + PAGENUM * 40) : (PAGENUM > 0);
+							const bool canFlip = forward ? (file_count > pageItems() + PAGENUM * pageItems()) : (PAGENUM > 0);
 							if (pinned && canFlip && ++edgeDwell >= MOVE_PAGE_DWELL) {
 								edgeDwell = 0;
 								moveModePageFlip(forward, /* landAtEnd = */ !forward, scrn, dirContents,
@@ -4575,7 +4675,7 @@ std::string browseForFile(const std::vector<std::string_view> extensionList) {
 							settingsChanged = true;
 							bannerTextShown = false;
 							touch = startTouch;
-							if (CURPOS + PAGENUM * 40 >= ((int)dirContents[scrn].size())) {
+							if (CURPOS + PAGENUM * pageItems() >= ((int)dirContents[scrn].size())) {
 								showSTARTborder = (ms().is3DSEnhanced() ? true : false);
 							} else {
 								showSTARTborder = true;
@@ -4649,10 +4749,10 @@ std::string browseForFile(const std::vector<std::string_view> extensionList) {
 									refreshGridIcons(scrn, dirContents, CURPOS, false);
 
 									clearText();
-									if (CURPOS + PAGENUM * 40 < ((int)dirContents[scrn].size()) && boxDest > -28 && boxDest < titleboxXspacing * 39 + 28) {
+									if (CURPOS + PAGENUM * pageItems() < ((int)dirContents[scrn].size()) && boxDest > -28 && boxDest < titleboxXspacing * pageLastIdx() + 28) {
 										currentBg = 1;
-										titleUpdate(dirContents[scrn][CURPOS + PAGENUM * 40].isDirectory,
-													dirContents[scrn][CURPOS + PAGENUM * 40].name,
+										titleUpdate(dirContents[scrn][CURPOS + PAGENUM * pageItems()].isDirectory,
+													dirContents[scrn][CURPOS + PAGENUM * pageItems()].name,
 													CURPOS);
 									} else {
 										currentBg = 0;
@@ -4694,10 +4794,10 @@ std::string browseForFile(const std::vector<std::string_view> extensionList) {
 						}
 
 						clearText();
-						if (CURPOS + PAGENUM * 40 < ((int)dirContents[scrn].size()) && titleboxXdest[ms().secondaryDevice] > -28 && titleboxXdest[ms().secondaryDevice] < titleboxXspacing * 39 + 28) {
+						if (CURPOS + PAGENUM * pageItems() < ((int)dirContents[scrn].size()) && titleboxXdest[ms().secondaryDevice] > -28 && titleboxXdest[ms().secondaryDevice] < titleboxXspacing * pageLastIdx() + 28) {
 							currentBg = 1;
-							titleUpdate(dirContents[scrn][CURPOS + PAGENUM * 40].isDirectory,
-										dirContents[scrn][CURPOS + PAGENUM * 40].name,
+							titleUpdate(dirContents[scrn][CURPOS + PAGENUM * pageItems()].isDirectory,
+										dirContents[scrn][CURPOS + PAGENUM * pageItems()].name,
 										CURPOS);
 						} else {
 							currentBg = 0;
@@ -4728,7 +4828,7 @@ std::string browseForFile(const std::vector<std::string_view> extensionList) {
 					titleboxXspeed = (ms().theme == TWLSettings::EThemeDSi) ? 8 : 3;
 					touch = startTouch;
 					needToPlayStopSound = true;
-					if (!gameTapped && CURPOS + PAGENUM * 40 < ((int)dirContents[scrn].size())) {
+					if (!gameTapped && CURPOS + PAGENUM * pageItems() < ((int)dirContents[scrn].size())) {
 						showSTARTborder = (ms().is3DSEnhanced() ? true : false);
 					}
 				}
@@ -4736,7 +4836,7 @@ std::string browseForFile(const std::vector<std::string_view> extensionList) {
 
 			if (CURPOS < 0)
 				ms().cursorPosition[ms().secondaryDevice] = 0;
-			else if (CURPOS > 39)
+			else if (CURPOS > pageLastIdx())
 				ms().cursorPosition[ms().secondaryDevice] = last_used_box;
 
 			// Startup...
@@ -4748,7 +4848,7 @@ std::string browseForFile(const std::vector<std::string_view> extensionList) {
 			}
 			if ((((pressed & KEY_A) || (pressed & KEY_START) || touchOpen3DS) && bannerTextShown && showSTARTborder) || gameTapped) {
 				bannerTextShown = false; // Redraw title when done
-				DirEntry *entry = &dirContents[scrn].at(CURPOS + PAGENUM * 40);
+				DirEntry *entry = &dirContents[scrn].at(CURPOS + PAGENUM * pageItems());
 				if (entry->isDirectory) {
 					// Enter selected directory
 					if (chdir(entry->name.c_str()) != 0) {
@@ -4759,8 +4859,9 @@ std::string browseForFile(const std::vector<std::string_view> extensionList) {
 					if (ms().is3DSEnhanced()) {
 						(entry->name == "..") ? snd().playFolderClose() : snd().playFolderOpen();
 						const int dev = ms().secondaryDevice;
-						folderOpenAnimX = GRID3DS_ORIGIN_X + (CURPOS / GRID3DS_ROWS) * GRID3DS_PITCH_X - grid3DSScrollPx[dev] - 2;
-						folderOpenAnimY = GRID3DS_ORIGIN_Y + (CURPOS % GRID3DS_ROWS) * GRID3DS_PITCH_Y - 2;
+						const Grid3DSLayout &L = grid3DSLayout();
+						folderOpenAnimX = L.originX + (CURPOS / L.rows) * L.pitchX - grid3DSScrollPx[dev] - (2 * L.tileSize) / 40;
+						folderOpenAnimY = L.originY + (CURPOS % L.rows) * L.pitchY - (2 * L.tileSize) / 40;
 						folderOpenAnimActive = true;
 						for (int f = 0; f < 10; f++) {
 							folderOpenAnimFrame = f;
@@ -4798,10 +4899,10 @@ std::string browseForFile(const std::vector<std::string_view> extensionList) {
 					return "null";
 				} else {
 					if (isValid[CURPOS] && !isTwlm[CURPOS]) {
-						loadPerGameSettings(dirContents[scrn].at(CURPOS + PAGENUM * 40).name);
+						loadPerGameSettings(dirContents[scrn].at(CURPOS + PAGENUM * pageItems()).name);
 					}
 					bool proceedToLaunch = true;
-					const std::string &launchName = dirContents[scrn].at(CURPOS + PAGENUM * 40).name;
+					const std::string &launchName = dirContents[scrn].at(CURPOS + PAGENUM * pageItems()).name;
 					const LaunchPrecheck precheck = launcherPrecheck(findCustomLauncher(launchName), captureLaunchEnv(ms().secondaryDevice), launchName);
 					const bool gbaBiosMissing = (precheck == LaunchPrecheck::GbaBios && checkForGbaBiosRequirement());
 					if (!isValid[CURPOS] || (isNdz[CURPOS] && (!ms().secondaryDevice || memcmp(io_dldi_data->friendlyName, "DSpico", 6) != 0)) || isTwlm[CURPOS] || (isUnlaunch[CURPOS] && ms().is3DSTheme())
@@ -4817,18 +4918,18 @@ std::string browseForFile(const std::vector<std::string_view> extensionList) {
 					const bool useBootstrapAnyway = ((perGameSettings_fcGameLoader == -1 ? (ms().fcGameLoader == TWLSettings::ENdsBootstrap) : (perGameSettings_fcGameLoader == TWLSettings::ENdsBootstrap)) || !ms().secondaryDevice);
 					if (proceedToLaunch && useBootstrapAnyway && !isNdz[CURPOS] && bnrRomType[CURPOS] == 0 && !isDSiWare[CURPOS]
 					 && isHomebrew[CURPOS] == 0
-					 && checkIfDSiMode(dirContents[scrn].at(CURPOS + PAGENUM * 40).name)) {
+					 && checkIfDSiMode(dirContents[scrn].at(CURPOS + PAGENUM * pageItems()).name)) {
 						if (!dsiBinariesChecked && dsiFeatures() && (!ms().secondaryDevice || !bs().b4dsMode)) {
-							hasDsiBinaries = checkDsiBinaries(dirContents[scrn].at(CURPOS + PAGENUM * 40).name.c_str(), CURPOS);
+							hasDsiBinaries = checkDsiBinaries(dirContents[scrn].at(CURPOS + PAGENUM * pageItems()).name.c_str(), CURPOS);
 							dsiBinariesChecked = true;
 						}
 
 						if (!hasDsiBinaries) {
-							proceedToLaunch = dsiBinariesMissingMsg(dirContents[scrn].at(CURPOS + PAGENUM * 40).name.c_str());
+							proceedToLaunch = dsiBinariesMissingMsg(dirContents[scrn].at(CURPOS + PAGENUM * pageItems()).name.c_str());
 						}
 					}
 					if (proceedToLaunch && (useBootstrapAnyway || ((!dsiFeatures() || bs().b4dsMode) && isDSiWare[CURPOS])) && !isNdz[CURPOS] && bnrRomType[CURPOS] == 0 && !dsModeForced && isHomebrew[CURPOS] == 0) {
-						proceedToLaunch = checkForCompatibleGame(dirContents[scrn].at(CURPOS + PAGENUM * 40).name.c_str());
+						proceedToLaunch = checkForCompatibleGame(dirContents[scrn].at(CURPOS + PAGENUM * pageItems()).name.c_str());
 						if (proceedToLaunch && requiresDonorRom[CURPOS]) {
 							const char* pathDefine = "DONORTWL_NDS_PATH"; // SDK5.x (TWL)
 							if (requiresDonorRom[CURPOS] == 52) {
@@ -4870,19 +4971,19 @@ std::string browseForFile(const std::vector<std::string_view> extensionList) {
 							&& (requiresDonorRom[CURPOS] == 20 || requiresDonorRom[CURPOS] == 51 || requiresDonorRom[CURPOS] == 151
 							|| (requiresDonorRom[CURPOS] == 52 && (isDSiWare[CURPOS] || bstrap_dsiMode > 0)) || requiresDonorRom[CURPOS] == 152)
 							) {
-								proceedToLaunch = donorRomMsg(dirContents[scrn].at(CURPOS + PAGENUM * 40).name.c_str());
+								proceedToLaunch = donorRomMsg(dirContents[scrn].at(CURPOS + PAGENUM * pageItems()).name.c_str());
 							}
 						}
-						if (proceedToLaunch && !apChecked && !isNdz[CURPOS] && !isDSiWare[CURPOS] && checkIfShowAPMsg(dirContents[scrn].at(CURPOS + PAGENUM * 40).name)) {
-							hasAP = checkRomAP(dirContents[scrn].at(CURPOS + PAGENUM * 40).name.c_str(), CURPOS);
+						if (proceedToLaunch && !apChecked && !isNdz[CURPOS] && !isDSiWare[CURPOS] && checkIfShowAPMsg(dirContents[scrn].at(CURPOS + PAGENUM * pageItems()).name)) {
+							hasAP = checkRomAP(dirContents[scrn].at(CURPOS + PAGENUM * pageItems()).name.c_str(), CURPOS);
 							apChecked = true;
 						}
 						if (proceedToLaunch && !isNdz[CURPOS] && isDSiWare[CURPOS] && (!dsiFeatures() || bs().b4dsMode) && ms().secondaryDevice) {
 							if (!dsiFeatures() && !sys().isRegularDS()) {
-								proceedToLaunch = dsiWareInDSModeMsg(dirContents[scrn].at(CURPOS + PAGENUM * 40).name);
+								proceedToLaunch = dsiWareInDSModeMsg(dirContents[scrn].at(CURPOS + PAGENUM * pageItems()).name);
 							}
 							if (proceedToLaunch) {
-								proceedToLaunch = dsiWareRAMLimitMsg(dirContents[scrn].at(CURPOS + PAGENUM * 40).name);
+								proceedToLaunch = dsiWareRAMLimitMsg(dirContents[scrn].at(CURPOS + PAGENUM * pageItems()).name);
 								if (!proceedToLaunch) {
 									// Re-prep in case the Memory Expansion Pak has been inserted after being told to do so
 									dsiWareRAMLimitMsgPrepped = false;
@@ -4891,10 +4992,10 @@ std::string browseForFile(const std::vector<std::string_view> extensionList) {
 							}
 						}
 					} else if (isHomebrew[CURPOS] == 1) {
-						loadPerGameSettings(dirContents[scrn].at(CURPOS + PAGENUM * 40).name);
+						loadPerGameSettings(dirContents[scrn].at(CURPOS + PAGENUM * pageItems()).name);
 						if (requiresRamDisk[CURPOS] && perGameSettings_ramDiskNo == -1) {
 							proceedToLaunch = false;
-							ramDiskMsg(dirContents[scrn].at(CURPOS + PAGENUM * 40).name.c_str());
+							ramDiskMsg(dirContents[scrn].at(CURPOS + PAGENUM * pageItems()).name.c_str());
 						}
 					} else if (precheck == LaunchPrecheck::MdRomTooBig) {
 						proceedToLaunch = false;
@@ -4923,8 +5024,8 @@ std::string browseForFile(const std::vector<std::string_view> extensionList) {
 						} else {
 							for (int i = 0; i < 30; i++) { bgOperations(true); }
 						}
-						titleUpdate(dirContents[scrn].at(CURPOS + PAGENUM * 40).isDirectory,
-								dirContents[scrn].at(CURPOS + PAGENUM * 40).name,
+						titleUpdate(dirContents[scrn].at(CURPOS + PAGENUM * pageItems()).isDirectory,
+								dirContents[scrn].at(CURPOS + PAGENUM * pageItems()).name,
 								CURPOS);
 						printSmall(false, 0, 84, STR_AP_USE_LATEST, Alignment::center, FontPalette::dialog);
 						printSmall(false, 0, 160, STR_B_A_OK_X_DONT_SHOW, Alignment::center, FontPalette::dialog);
@@ -4945,7 +5046,7 @@ std::string browseForFile(const std::vector<std::string_view> extensionList) {
 								break;
 							} else if (pressed & KEY_X) {
 								dontShowAPMsgAgain(
-									dirContents[scrn].at(CURPOS + PAGENUM * 40).name);
+									dirContents[scrn].at(CURPOS + PAGENUM * pageItems()).name);
 								pressed = 0;
 								break;
 							}
@@ -5156,7 +5257,7 @@ std::string browseForFile(const std::vector<std::string_view> extensionList) {
 					if (hasManual3DS) {
 						pressed3DSUI = 1;
 						pressed3DSUITimer = 9;
-						perGameSettings(dirContents[scrn].at(CURPOS + PAGENUM * 40).name, &hasDsiBinaries, &dsiBinariesChecked);
+						perGameSettings(dirContents[scrn].at(CURPOS + PAGENUM * pageItems()).name, &hasDsiBinaries, &dsiBinariesChecked);
 						bannerTextShown = false;
 					} else if (CURPOS >= spawnedtitleboxes) {
 						snd().playWrong();
@@ -5207,9 +5308,16 @@ std::string browseForFile(const std::vector<std::string_view> extensionList) {
 					} else if (touch.px >= 176 && touch.px <= 209) {
 						// 3-person Community / Miiverse placeholder (unassigned for now)
 						snd().playWrong();
-					} else if (touch.px >= 213) {
-						// Far-right zoom pill placeholder (fixed 5x3 grid)
-						snd().playWrong();
+					} else if (touch.px >= 213 && touch.px <= 233) {
+						// Top-right Zoom In (1 big square): fewer rows, larger icons (min 1 row)
+						pressed3DSUI = 6;
+						pressed3DSUITimer = 9;
+						setGrid3DSRows(grid3DSRows - 1, dirContents[scrn]);
+					} else if (touch.px >= 234) {
+						// Top-right Zoom Out (4 small squares): more rows, smaller icons (max 6 rows)
+						pressed3DSUI = 7;
+						pressed3DSUITimer = 9;
+						setGrid3DSRows(grid3DSRows + 1, dirContents[scrn]);
 					}
 					pressed = 0;
 				}
@@ -5271,8 +5379,8 @@ std::string browseForFile(const std::vector<std::string_view> extensionList) {
 
 			// (un)Hide file/folder
 			if ((pressed & KEY_X) && !ms().kioskMode && !ms().preventDeletion && bannerTextShown && showSTARTborder
-			&& dirContents[scrn].at(CURPOS + PAGENUM * 40).name != "..") {
-				DirEntry *entry = &dirContents[scrn].at((PAGENUM * 40) + (CURPOS));
+			&& dirContents[scrn].at(CURPOS + PAGENUM * pageItems()).name != "..") {
+				DirEntry *entry = &dirContents[scrn].at((PAGENUM * pageItems()) + (CURPOS));
 				bool unHide = (FAT_getAttr(entry->name.c_str()) & ATTR_HIDDEN || (strncmp(entry->name.c_str(), ".", 1) == 0 && entry->name != ".."));
 				if (ms().theme == TWLSettings::EThemeSaturn) {
 					snd().playStartup();
@@ -5295,11 +5403,11 @@ std::string browseForFile(const std::vector<std::string_view> extensionList) {
 				} else {
 					while (!dboxStopped) { bgOperations(true); }
 				}
-				snprintf(fileCounter, sizeof(fileCounter), "%i/%i", (CURPOS + 1) + PAGENUM * 40,
+				snprintf(fileCounter, sizeof(fileCounter), "%i/%i", (CURPOS + 1) + PAGENUM * pageItems(),
 					 file_count);
-				titleUpdate(dirContents[scrn].at(CURPOS + PAGENUM * 40).isDirectory,
-						dirContents[scrn].at(CURPOS + PAGENUM * 40).name, CURPOS);
-				dirContName = dirContents[scrn].at(CURPOS + PAGENUM * 40).name;
+				titleUpdate(dirContents[scrn].at(CURPOS + PAGENUM * pageItems()).isDirectory,
+						dirContents[scrn].at(CURPOS + PAGENUM * pageItems()).name, CURPOS);
+				dirContName = dirContents[scrn].at(CURPOS + PAGENUM * pageItems()).name;
 				// About 38 characters fit in the box.
 				if (strlen(dirContName.c_str()) > 38) {
 					// Truncate to 35, 35 + 3 = 38 (because we append "...").
@@ -5354,7 +5462,7 @@ std::string browseForFile(const std::vector<std::string_view> extensionList) {
 							whiteScreen = true;
 						}
 						const char* fileNameChar = dirContents[scrn]
-							   .at(CURPOS + PAGENUM * 40)
+							   .at(CURPOS + PAGENUM * pageItems())
 							   .name.c_str();
 						remove(fileNameChar); // Remove game/folder
 						if (!ms().macroMode && strlen(fileNameChar) >= 6 && extension(fileNameChar, {".gif", ".bmp", ".png"})) {
@@ -5462,7 +5570,7 @@ std::string browseForFile(const std::vector<std::string_view> extensionList) {
 			}
 
 			if ((pressed & KEY_Y) && !ms().kioskMode && isValid[CURPOS] && !isTwlm[CURPOS] && !isDirectory[CURPOS] && bannerTextShown && showSTARTborder) {
-				perGameSettings(dirContents[scrn].at(CURPOS + PAGENUM * 40).name, &hasDsiBinaries, &dsiBinariesChecked);
+				perGameSettings(dirContents[scrn].at(CURPOS + PAGENUM * pageItems()).name, &hasDsiBinaries, &dsiBinariesChecked);
 				bannerTextShown = false;
 			}
 

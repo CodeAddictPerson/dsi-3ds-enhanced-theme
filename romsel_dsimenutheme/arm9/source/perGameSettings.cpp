@@ -575,7 +575,8 @@ void perGameSettings (std::string filename, bool* dsiBinariesFound, bool* dsiBin
 	clearText();
 	updateText(false);
 	
-	snprintf (fileCounter, sizeof(fileCounter), "%i/%i", (CURPOS+1)+PAGENUM*40, file_count);
+	const int pageItems = ms().is3DSEnhanced() ? 60 : 40;
+	snprintf (fileCounter, sizeof(fileCounter), "%i/%i", (CURPOS+1)+PAGENUM*pageItems, file_count);
 	
 	perGameSettings_cursorPosition = 0;
 	loadPerGameSettings(filename);

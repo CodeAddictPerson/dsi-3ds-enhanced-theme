@@ -1096,8 +1096,9 @@ void customSleep() {
 			extern int file_count;
 
 			boxArtLoaded = false;
+			const int pageItems = ms().is3DSEnhanced() ? 60 : 40;
 			showLshoulder = (PAGENUM != 0);
-			showRshoulder = (file_count > 40 + PAGENUM * 40);
+			showRshoulder = (file_count > pageItems + PAGENUM * pageItems);
 			if (ms().theme != TWLSettings::EThemeHBL) {
 				tex().drawShoulders(showLshoulder, showRshoulder);
 			}

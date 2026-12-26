@@ -16,11 +16,11 @@
 
 static u32 arm9Sig[3][4];
 
-char gameTid[41][5] = {0};
-u8 romVersion[41] = {0};
-u8 unitCode[41] = {0};
-u16 headerCRC[41] = {0};
-u32 a7mbk6[41] = {0};
+char gameTid[PAGE_ARRAY_SIZE][5] = {0};
+u8 romVersion[PAGE_ARRAY_SIZE] = {0};
+u8 unitCode[PAGE_ARRAY_SIZE] = {0};
+u16 headerCRC[PAGE_ARRAY_SIZE] = {0};
+u32 a7mbk6[PAGE_ARRAY_SIZE] = {0};
 
 bool checkDsiBinaries(const char* filename, const int num) {
 	if (unitCode[num] == 0) {
@@ -561,40 +561,40 @@ bool checkRomAP(const char* filename, const int num)
 	return false;
 }
 
-sNDSBannerExt bnriconTile[41];
+sNDSBannerExt bnriconTile[PAGE_ARRAY_SIZE];
 
 // bnriconframeseq[]
-static u16 bnriconframeseq[41][64] = {0x0000};
+static u16 bnriconframeseq[PAGE_ARRAY_SIZE][64] = {0x0000};
 
 // bnriconframenum[]
-int bnriconPalLoaded[41] = {0};
-int bnriconPalLine[41] = {0};
-int bnriconPalLinePrev[41] = {0};
-int bnriconframenumY[41] = {0};
-int bnriconframenumYPrev[41] = {0};
-int bannerFlip[41] = {GL_FLIP_NONE};
-int bannerFlipPrev[41] = {GL_FLIP_NONE};
+int bnriconPalLoaded[PAGE_ARRAY_SIZE] = {0};
+int bnriconPalLine[PAGE_ARRAY_SIZE] = {0};
+int bnriconPalLinePrev[PAGE_ARRAY_SIZE] = {0};
+int bnriconframenumY[PAGE_ARRAY_SIZE] = {0};
+int bnriconframenumYPrev[PAGE_ARRAY_SIZE] = {0};
+int bannerFlip[PAGE_ARRAY_SIZE] = {GL_FLIP_NONE};
+int bannerFlipPrev[PAGE_ARRAY_SIZE] = {GL_FLIP_NONE};
 
 // bnriconisDSi[]
-bool isValid[41] = {false};
-bool isTwlm[41] = {false};
-bool isUnlaunch[41] = {false};
-bool isDirectory[40] = {false};
-bool bnrSysSettings[41] = {false};
-int bnrRomType[41] = {0};
-bool bnriconisDSi[41] = {false};
-int bnrWirelessIcon[41] = {0}; // 0 = None, 1 = Local, 2 = WiFi
-bool isNdz[41] = {false};
-bool isDSiWare[41] = {false};
-bool isHomebrew[41] = {false};
-bool isModernHomebrew[41] = {false};		// false == No DSi-Extended header, true == Has DSi-Extended header
-bool requiresRamDisk[41] = {false};
-int requiresDonorRom[41] = {0};
-int customIcon[41];							// 0 = None, 1 = png, 2 = banner.bin, -1 = error
+bool isValid[PAGE_ARRAY_SIZE] = {false};
+bool isTwlm[PAGE_ARRAY_SIZE] = {false};
+bool isUnlaunch[PAGE_ARRAY_SIZE] = {false};
+bool isDirectory[MAX_PAGE_ITEMS] = {false};
+bool bnrSysSettings[PAGE_ARRAY_SIZE] = {false};
+int bnrRomType[PAGE_ARRAY_SIZE] = {0};
+bool bnriconisDSi[PAGE_ARRAY_SIZE] = {false};
+int bnrWirelessIcon[PAGE_ARRAY_SIZE] = {0}; // 0 = None, 1 = Local, 2 = WiFi
+bool isNdz[PAGE_ARRAY_SIZE] = {false};
+bool isDSiWare[PAGE_ARRAY_SIZE] = {false};
+bool isHomebrew[PAGE_ARRAY_SIZE] = {false};
+bool isModernHomebrew[PAGE_ARRAY_SIZE] = {false};		// false == No DSi-Extended header, true == Has DSi-Extended header
+bool requiresRamDisk[PAGE_ARRAY_SIZE] = {false};
+int requiresDonorRom[PAGE_ARRAY_SIZE] = {0};
+int customIcon[PAGE_ARRAY_SIZE];							// 0 = None, 1 = png, 2 = banner.bin, -1 = error
 char customIconPath[256];
 
-static u16 bannerDelayNum[41] = {0x0000};
-int currentbnriconframeseq[41] = {0};
+static u16 bannerDelayNum[PAGE_ARRAY_SIZE] = {0x0000};
+int currentbnriconframeseq[PAGE_ARRAY_SIZE] = {0};
 
 /**
  * Get banner sequence from banner file.

@@ -2,6 +2,32 @@
 
 All notable changes to **dsi-3ds-enhanced-theme** are documented in this file.
 
+## [v1.0.2] — 2026-12-26
+
+Feature & polish release bringing authentic 3DS HOME Menu zooming, smooth box-art fade-ins, 60 games per page, and cleaner modal/grid rendering.
+
+### Added
+- **Zoomable 1–4 row grid** via the top-right **Zoom In / Zoom Out** pill (`3×1` with `64×64` 2× icons, `4×2`, default `5×3`, and `7×4`) with a **60 FPS ease-out morph transition** (tiles, icons, sculpted mint cursor, and tray endcaps glide smoothly together).
+- **Dynamic VRAM pool switching** for 4-row mode (`setIconZoomMode`): shrinks the 15 main banks from `32×256` to `32×32` static, freeing `52.5 KB` of Bank A VRAM so all **60** page items stay resident permanently (`~90 / 128 KB`, `~38 KB` headroom). Restores full 8-frame animated DSi icons when returning to 1–3 rows.
+- **`60` games per page** in `3DS Enhanced` (divisible by 1, 2, 3, and 4 for clean full grids at every zoom level; stock themes remain at `40`/page). RAM `boxArtCache` stays capped to slots `0..39` so `40..59` never overlap the video buffer.
+- **Smooth top-screen box-art & preview card fade-in** (`8`-frame ease-out, `~133 ms`) running strictly after `boxArtDelay3DS = 15` (no impact on D-pad responsiveness).
+- **Removed `↩` (`..`) back tile from slot 0** in `3DS Enhanced` for a cleaner, authentic 3DS folder grid (`B` button still navigates up normally with `playFolderClose()`).
+
+### Fixed
+- **Column-border peek icon glitch:** staged main + peek icon uploads atomically (`iconStagingBusy` / `pendingScrollCol3DS`) and committed the new scroll column only once all destination banks are uploaded to VRAM.
+- **Mid-fade frozen preview card:** cleared `rocketVideo_topVisible = false` in `drawGamePreviewCard()` and guarded `clearBoxArt()` so leaving a fading card immediately clears it with zero lag.
+- **4-row flicker & bottom-bar flash:** spread `reloadIconPalettes()` safely across vblanks (`<= 10`/vblank with per-bank `vramSafeToUnmap()`), removed the opaque white zoom-pill dim overlay, and replaced `displayGameIcons = false` during `3 ↔ 4` swaps with `zoomModeSwapping` so the bottom `Open` bar stays steady.
+- **Scaled cursor alignment & z-order:** replaced flat rectangles on 1/2/4-row views with the sculpted rounded `startbrdImage` sprite, fixed vertical centering (`offY` matched to `cursor.grf`/`box_empty.grf`), and drew side arrow tabs above the mint cursor.
+- **Uniform `SELECT menu` dimming & divider leak:** restored `glColor` after tray `glBoxFilled` calls and kept the dimmed full-width `Open` bar drawn behind modals.
+- **Top-screen folder preview card:** matched colors & stepped vertical gradient directly to `grf/folder.grf` with a slimmer card bottom bevel.
+- **Broken `manual.srldr` in release package:** omitted the empty source-built `manual.srldr` (`515 KB`) from `v1.0.2` so installing this release never overwrites your official `20.4 MB` TWiLight Menu++ manual.
+
+### Known Issues & Planned
+- Top-bar **Community** icon is still a placeholder (not functional yet).
+- Page indicator (`● ○ ○ ○ ○` / `1/3`) is planned for a future update.
+- Grid zoom level is not yet persisted across reboots (resets to default `5×3`).
+- `manual.srldr` is not bundled in this release — keep the official `manual.srldr` from TWiLight Menu++ so **Open Manual** works properly.
+
 ## [v1.0.1] — 2026-12-26
 
 Bugfix release addressing real DSi XL audio & D-pad feedback.

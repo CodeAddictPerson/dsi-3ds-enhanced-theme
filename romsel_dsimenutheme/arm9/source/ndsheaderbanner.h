@@ -274,38 +274,43 @@ u32 getSDKVersion(FILE* ndsFile);
  */
 bool checkRomAP(const char* filename, const int num);
 
-// 41, not 40: getGameInfo() writes index MOVING_APP_SLOT for the app being
-// carried in move mode, the same as every other per-title array below.
-extern char gameTid[41][5];
-extern u8 romVersion[41];
-extern u8 unitCode[41];
-extern u16 headerCRC[41];
-extern u32 a7mbk6[41];
+#ifndef MAX_PAGE_ITEMS
+#define MAX_PAGE_ITEMS 60
+#define PAGE_ARRAY_SIZE (MAX_PAGE_ITEMS + 1)
+#endif
 
-extern sNDSBannerExt bnriconTile[41];
+// PAGE_ARRAY_SIZE, not MAX_PAGE_ITEMS: getGameInfo() writes index MOVING_APP_SLOT
+// for the app being carried in move mode, the same as every other per-title array below.
+extern char gameTid[PAGE_ARRAY_SIZE][5];
+extern u8 romVersion[PAGE_ARRAY_SIZE];
+extern u8 unitCode[PAGE_ARRAY_SIZE];
+extern u16 headerCRC[PAGE_ARRAY_SIZE];
+extern u32 a7mbk6[PAGE_ARRAY_SIZE];
+
+extern sNDSBannerExt bnriconTile[PAGE_ARRAY_SIZE];
 
 // bnriconframenum[]
-extern int bnriconPalLoaded[41];
-extern int bnriconPalLine[41];
-extern int bnriconframenumY[41];
-extern int bannerFlip[41];
+extern int bnriconPalLoaded[PAGE_ARRAY_SIZE];
+extern int bnriconPalLine[PAGE_ARRAY_SIZE];
+extern int bnriconframenumY[PAGE_ARRAY_SIZE];
+extern int bannerFlip[PAGE_ARRAY_SIZE];
 
 // bnriconisDSi[]
-extern bool isValid[41];
-extern bool isTwlm[41];
-extern bool isUnlaunch[41];
-extern bool isDirectory[40];
-extern bool bnrSysSettings[41];
-extern int bnrRomType[41];
-extern bool bnriconisDSi[41];
-extern int bnrWirelessIcon[41];	// 0 = None, 1 = Local, 2 = WiFi
-extern bool isNdz[41];
-extern bool isDSiWare[41];
-extern bool isHomebrew[41];
-extern bool isModernHomebrew[41];		// false == No DSi-Extended header, true == Has DSi-Extended header
-extern bool requiresRamDisk[41];
-extern int requiresDonorRom[41];
-extern int customIcon[41];
+extern bool isValid[PAGE_ARRAY_SIZE];
+extern bool isTwlm[PAGE_ARRAY_SIZE];
+extern bool isUnlaunch[PAGE_ARRAY_SIZE];
+extern bool isDirectory[MAX_PAGE_ITEMS];
+extern bool bnrSysSettings[PAGE_ARRAY_SIZE];
+extern int bnrRomType[PAGE_ARRAY_SIZE];
+extern bool bnriconisDSi[PAGE_ARRAY_SIZE];
+extern int bnrWirelessIcon[PAGE_ARRAY_SIZE];	// 0 = None, 1 = Local, 2 = WiFi
+extern bool isNdz[PAGE_ARRAY_SIZE];
+extern bool isDSiWare[PAGE_ARRAY_SIZE];
+extern bool isHomebrew[PAGE_ARRAY_SIZE];
+extern bool isModernHomebrew[PAGE_ARRAY_SIZE];		// false == No DSi-Extended header, true == Has DSi-Extended header
+extern bool requiresRamDisk[PAGE_ARRAY_SIZE];
+extern int requiresDonorRom[PAGE_ARRAY_SIZE];
+extern int customIcon[PAGE_ARRAY_SIZE];
 extern char customIconPath[256];
 
 /**

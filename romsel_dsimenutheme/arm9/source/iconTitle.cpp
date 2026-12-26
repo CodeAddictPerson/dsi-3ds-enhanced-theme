@@ -32,6 +32,7 @@
 #include "common/tonccpy.h"
 #include "fileBrowse.h"
 #include "graphics/fontHandler.h"
+#include "graphics/graphics.h"
 #include "graphics/iconHandler.h"
 #include "common/lodepng.h"
 #include "common/logging.h"
@@ -64,8 +65,8 @@ extern int movingApp;
 
 #define TITLE_CACHE_SIZE 0x80
 
-static bool infoFound[41] = {false};
-static const char16_t *cachedTitle[41];
+static bool infoFound[PAGE_ARRAY_SIZE] = {false};
+static const char16_t *cachedTitle[PAGE_ARRAY_SIZE];
 static const char16_t *blankTitle = u"";
 
 static u32 arm9StartSig[4];
@@ -103,6 +104,62 @@ static u16 peekPendingPalette[ICON_PEEK_BANKS][16] = {0};
 static volatile bool peekPendingValid[ICON_PEEK_BANKS] = {false};
 static bool peekBankLoaded[ICON_PEEK_BANKS] = {false};
 
+// Extra 32x32 static staging slots for the 19 3DS Enhanced zoom banks (slots 21..39).
+static u8 zoomPendingTiles[ICON_ZOOM_BANKS][(32 * 32) / 2] = {0};
+static u16 zoomPendingPalette[ICON_ZOOM_BANKS][16] = {0};
+static volatile bool zoomPendingValid[ICON_ZOOM_BANKS] = {false};
+static bool zoomBankLoaded[ICON_ZOOM_BANKS] = {false};
+
+// Atomic column-scroll staging guard for 3DS Enhanced so main + peek banks
+// commit together on vblank without half-updated edge columns.
+static volatile bool iconStagingBusy = false;
+static int atomicSwapWaitFrames = 0;
+
+bool hasPendingIconUpdates() {
+	for (int i = 0; i < NDS_ICON_BANK_COUNT; i++) {
+		if (pendingValid[i])
+			return true;
+	}
+	for (int i = 0; i < ICON_PEEK_BANKS; i++) {
+		if (peekPendingValid[i])
+			return true;
+	}
+	for (int i = 0; i < ICON_ZOOM_BANKS; i++) {
+		if (zoomPendingValid[i])
+			return true;
+	}
+	return false;
+}
+
+void setIconStagingBusy(bool busy) {
+	iconStagingBusy = busy;
+}
+
+bool isIconStagingBusy() {
+	return iconStagingBusy;
+}
+
+void resetIconLoadedFlags(bool resetMain, bool resetPeek, bool resetZoom) {
+	if (resetMain) {
+		for (int i = 0; i < GRID3DS_VISIBLE; i++) {
+			pendingValid[i] = false;
+			bankLoaded[i] = false;
+		}
+	}
+	if (resetPeek) {
+		for (int i = 0; i < ICON_PEEK_BANKS; i++) {
+			peekPendingValid[i] = false;
+			peekBankLoaded[i] = false;
+		}
+	}
+	if (resetZoom) {
+		for (int i = 0; i < ICON_ZOOM_BANKS; i++) {
+			zoomPendingValid[i] = false;
+			zoomBankLoaded[i] = false;
+		}
+	}
+}
+
 // Main-thread scratch for the tile conversion, so the result can be compared
 // against the bank's current contents before deciding to upload at all.
 static u8 convertScratch[(32 * 256) / 2] = {0};
@@ -128,6 +185,20 @@ static void convertIconTilesToRaw(u8 *tilesSrc, u8 *tilesNew, bool twl) {
  * any deferred updates. Block moves only -- see pendingTiles above.
  */
 void execDeferredIconUpdates() {
+	if (iconStagingBusy)
+		return;
+
+	const bool atomicSwap = (ms().is3DSEnhanced() && pendingScrollCol3DS >= 0);
+	if (atomicSwap) {
+		if (!vramSafeToUnmap())
+			return;
+		// Wait briefly for an early vblank line so main + peek banks land in one burst.
+		if (REG_VCOUNT > 236 && atomicSwapWaitFrames < 4) {
+			atomicSwapWaitFrames++;
+			return;
+		}
+	}
+
 	for (int i = 0; i < NDS_ICON_BANK_COUNT; i++) {
 		if (!pendingValid[i])
 			continue;
@@ -136,7 +207,8 @@ void execDeferredIconUpdates() {
 		if (!vramSafeToUnmap())
 			return;
 		pendingValid[i] = false;
-		glLoadIcon(i, pendingPalette[i], pendingTiles[i], pendingTwl[i] ? TWL_TEX_HEIGHT : 32);
+		const int texH = (ms().is3DSEnhanced() && grid3DSRows >= 4) ? 32 : (pendingTwl[i] ? TWL_TEX_HEIGHT : 32);
+		glLoadIcon(i, pendingPalette[i], pendingTiles[i], texH);
 		bankLoaded[i] = true;
 	}
 	for (int i = 0; i < ICON_PEEK_BANKS; i++) {
@@ -147,6 +219,21 @@ void execDeferredIconUpdates() {
 		peekPendingValid[i] = false;
 		glLoadPeekIcon(i, peekPendingPalette[i], peekPendingTiles[i]);
 		peekBankLoaded[i] = true;
+	}
+	for (int i = 0; i < ICON_ZOOM_BANKS; i++) {
+		if (!zoomPendingValid[i])
+			continue;
+		if (!vramSafeToUnmap())
+			return;
+		zoomPendingValid[i] = false;
+		glLoadZoomIcon(i, zoomPendingPalette[i], zoomPendingTiles[i]);
+		zoomBankLoaded[i] = true;
+	}
+
+	if (atomicSwap && !hasPendingIconUpdates()) {
+		grid3DSScrollCol[ms().secondaryDevice] = pendingScrollCol3DS;
+		pendingScrollCol3DS = -1;
+		atomicSwapWaitFrames = 0;
 	}
 }
 
@@ -159,6 +246,26 @@ void execDeferredIconUpdates() {
  * under the beam, and they fire for every folder and every non-DS ROM.
  */
 static void stageConverted(int num, const u16 *palette, const u8 *tiles, int texHeight = 32) {
+	if (IS_ZOOM_BANK_IDX(num)) {
+		const int z = num - ICON_ZOOM_BASE;
+		const size_t tileBytes = (32 * 32) / 2;
+		if (zoomBankLoaded[z]
+				&& memcmp(zoomPendingTiles[z], tiles, tileBytes) == 0
+				&& memcmp(zoomPendingPalette[z], palette, sizeof(zoomPendingPalette[z])) == 0)
+			return;
+		zoomPendingValid[z] = false;
+		tonccpy(zoomPendingTiles[z], tiles, tileBytes);
+		tonccpy(zoomPendingPalette[z], palette, sizeof(zoomPendingPalette[z]));
+		if (currentBg == 1 || iconStagingBusy) {
+			zoomPendingValid[z] = true;
+		} else {
+			if (!vramSafeToUnmap())
+				swiWaitForVBlank();
+			glLoadZoomIcon(z, zoomPendingPalette[z], zoomPendingTiles[z]);
+			zoomBankLoaded[z] = true;
+		}
+		return;
+	}
 	if (IS_PEEK_BANK_IDX(num)) {
 		const int p = num - ICON_PEEK_BASE;
 		const size_t tileBytes = (32 * 32) / 2;
@@ -169,7 +276,7 @@ static void stageConverted(int num, const u16 *palette, const u8 *tiles, int tex
 		peekPendingValid[p] = false;
 		tonccpy(peekPendingTiles[p], tiles, tileBytes);
 		tonccpy(peekPendingPalette[p], palette, sizeof(peekPendingPalette[p]));
-		if (currentBg == 1) {
+		if (currentBg == 1 || iconStagingBusy) {
 			peekPendingValid[p] = true;
 		} else {
 			if (!vramSafeToUnmap())
@@ -204,7 +311,7 @@ static void stageConverted(int num, const u16 *palette, const u8 *tiles, int tex
 	tonccpy(pendingPalette[num], palette, sizeof(pendingPalette[num]));
 	pendingTwl[num] = twl;
 
-	if (currentBg == 1) {
+	if (currentBg == 1 || iconStagingBusy) {
 		pendingValid[num] = true;
 	} else {
 		// Hack to prevent glitched icons on startup.
@@ -219,7 +326,7 @@ static void stageConverted(int num, const u16 *palette, const u8 *tiles, int tex
 
 //(u8(*tilesSrc)[(32 * 32) / 2], u16(*palSrc)[16])
 void loadIcon(u8 *tilesSrc, u16 *palSrc, int num, bool twl) {
-	if (IS_PEEK_BANK_IDX(num)) {
+	if (IS_PEEK_BANK_IDX(num) || IS_ZOOM_BANK_IDX(num)) {
 		convertIconTilesToRaw(tilesSrc, convertScratch, false);
 		stageConverted(num, palSrc, convertScratch, 32);
 		return;
@@ -260,7 +367,7 @@ static inline void clearIcon(int num) {
 	// glClearIcon() used (32px only for static edge-peek banks).
 	static const u16 blankPalette[16] = {0};
 	toncset(convertScratch, 0, sizeof(convertScratch));
-	stageConverted(num, blankPalette, convertScratch, IS_PEEK_BANK_IDX(num) ? 32 : TWL_TEX_HEIGHT);
+	stageConverted(num, blankPalette, convertScratch, (IS_PEEK_BANK_IDX(num) || IS_ZOOM_BANK_IDX(num)) ? 32 : TWL_TEX_HEIGHT);
 }
 
 void convertIconPalette(sNDSBannerExt* ndsBanner) {
@@ -274,8 +381,25 @@ void convertIconPalette(sNDSBannerExt* ndsBanner) {
 }
 
 bool getIconPixelsForPreview(int pos, const u8 **outTiles, const u16 **outPal) {
-	if (pos < 0 || pos >= 40)
+	if (pos < 0 || pos >= (ms().is3DSEnhanced() ? MAX_PAGE_ITEMS : 40))
 		return false;
+	if (ms().is3DSEnhanced() && grid3DSRows >= 4) {
+		if (pos < GRID3DS_VISIBLE) {
+			if (outTiles) *outTiles = pendingTiles[pos];
+			if (outPal) *outPal = pendingPalette[pos];
+		} else if (pos < GRID3DS_VISIBLE + ICON_PEEK_BANKS) {
+			const int p = pos - GRID3DS_VISIBLE;
+			if (outTiles) *outTiles = peekPendingTiles[p];
+			if (outPal) *outPal = peekPendingPalette[p];
+		} else {
+			const int z = pos - (GRID3DS_VISIBLE + ICON_PEEK_BANKS);
+			if (z < 0 || z >= ICON_ZOOM_BANKS)
+				return false;
+			if (outTiles) *outTiles = zoomPendingTiles[z];
+			if (outPal) *outPal = zoomPendingPalette[z];
+		}
+		return true;
+	}
 	const int bank = ICON_GRID_BANK(pos);
 	if (BAD_ICON_IDX(bank))
 		return false;
@@ -286,15 +410,28 @@ bool getIconPixelsForPreview(int pos, const u8 **outTiles, const u16 **outPal) {
 
 void drawIcon(int Xpos, int Ypos, int num) {
 	if (num == -1) { // Moving app icon
-		glSprite(Xpos, Ypos, bannerFlip[40], &getIcon(ICON_MOVING_BANK)[bnriconframenumY[40]]);
-		if (bnriconPalLine[40] != bnriconPalLoaded[40]) {
-			bnriconPalLoaded[40] = -1; // defer loading the palette
+		glSprite(Xpos, Ypos, bannerFlip[MOVING_APP_SLOT], &getIcon(ICON_MOVING_BANK)[bnriconframenumY[MOVING_APP_SLOT]]);
+		if (bnriconPalLine[MOVING_APP_SLOT] != bnriconPalLoaded[MOVING_APP_SLOT]) {
+			bnriconPalLoaded[MOVING_APP_SLOT] = -1; // defer loading the palette
 		}
 	} else {
 		glSprite(Xpos, Ypos, bannerFlip[num], &getIcon(ICON_GRID_BANK(num))[bnriconframenumY[num]]);
 		if (bnriconPalLine[num] != bnriconPalLoaded[num]) {
 			bnriconPalLoaded[num] = -1; // defer loading the palette
 		}
+	}
+}
+
+void drawIconScaled(int Xpos, int Ypos, int num, int sizePx) {
+	const s32 scale = (sizePx * inttof32(1)) / 32;
+	if (num == -1) {
+		if (sizePx == 32) glSprite(Xpos, Ypos, bannerFlip[MOVING_APP_SLOT], &getIcon(ICON_MOVING_BANK)[bnriconframenumY[MOVING_APP_SLOT]]);
+		else glSpriteScale(Xpos, Ypos, scale, bannerFlip[MOVING_APP_SLOT], &getIcon(ICON_MOVING_BANK)[bnriconframenumY[MOVING_APP_SLOT]]);
+		if (bnriconPalLine[MOVING_APP_SLOT] != bnriconPalLoaded[MOVING_APP_SLOT]) bnriconPalLoaded[MOVING_APP_SLOT] = -1;
+	} else {
+		if (sizePx == 32) glSprite(Xpos, Ypos, bannerFlip[num], &getIcon(ICON_GRID_BANK(num))[bnriconframenumY[num]]);
+		else glSpriteScale(Xpos, Ypos, scale, bannerFlip[num], &getIcon(ICON_GRID_BANK(num))[bnriconframenumY[num]]);
+		if (bnriconPalLine[num] != bnriconPalLoaded[num]) bnriconPalLoaded[num] = -1;
 	}
 }
 
@@ -305,14 +442,55 @@ void drawIconPeek(int Xpos, int Ypos, int listPos, int peekIdx) {
 	glSprite(Xpos, Ypos, bannerFlip[listPos], &img[0]);
 }
 
+void drawIconPeekScaled(int Xpos, int Ypos, int listPos, int peekIdx, int sizePx) {
+	const glImage *img = getPeekIcon(peekIdx);
+	if (!img)
+		return;
+	if (sizePx == 32) {
+		glSprite(Xpos, Ypos, bannerFlip[listPos], &img[0]);
+	} else {
+		glSpriteScale(Xpos, Ypos, (sizePx * inttof32(1)) / 32, bannerFlip[listPos], &img[0]);
+	}
+}
+
+// Direct 60-bank icon draw for 3DS Enhanced 4-row view (pos 0..59 permanently mapped).
+void drawIconDirectScaled(int Xpos, int Ypos, int listPos, int sizePx) {
+	if (listPos < 0 || listPos >= MAX_PAGE_ITEMS)
+		return;
+	const glImage *img = nullptr;
+	if (listPos < GRID3DS_VISIBLE) {
+		img = getIcon(listPos);
+		if (img && bnriconPalLine[listPos] != bnriconPalLoaded[listPos])
+			bnriconPalLoaded[listPos] = -1;
+	} else if (listPos < GRID3DS_VISIBLE + ICON_PEEK_BANKS) {
+		img = getPeekIcon(listPos - GRID3DS_VISIBLE);
+	} else {
+		img = getZoomIcon(listPos - (GRID3DS_VISIBLE + ICON_PEEK_BANKS));
+	}
+	if (!img)
+		return;
+	if (sizePx == 32) {
+		glSprite(Xpos, Ypos, bannerFlip[listPos], &img[0]);
+	} else {
+		glSpriteScale(Xpos, Ypos, (sizePx * inttof32(1)) / 32, bannerFlip[listPos], &img[0]);
+	}
+}
+
 void loadDeferredIconPalettes() {
-	for (int i = 0; i < 41; i++) {
+	const int pageItems = ms().is3DSEnhanced() ? MAX_PAGE_ITEMS : 40;
+	for (int i = 0; i < PAGE_ARRAY_SIZE; i++) {
+		if (i >= pageItems && i != MOVING_APP_SLOT)
+			continue;
 		if (bnriconPalLoaded[i] == -1) {
+			if (ms().is3DSEnhanced() && grid3DSRows >= 4 && i >= GRID3DS_VISIBLE && i < MAX_PAGE_ITEMS) {
+				bnriconPalLoaded[i] = bnriconPalLine[i];
+				continue;
+			}
 			// As in execDeferredIconUpdates: the flag stays -1, so whatever is left
 			// is retried on the next vblank rather than tearing this frame.
 			if (!vramSafeToUnmap())
 				return;
-			glLoadPalette(i < 40 ? ICON_GRID_BANK(i) : ICON_MOVING_BANK, bnriconTile[i].dsi_palette[bnriconPalLine[i]]);
+			glLoadPalette(i < MAX_PAGE_ITEMS ? ICON_GRID_BANK(i) : ICON_MOVING_BANK, bnriconTile[i].dsi_palette[bnriconPalLine[i]]);
 			bnriconPalLoaded[i] = bnriconPalLine[i];
 		}
 	}
@@ -626,7 +804,7 @@ void getGameInfo(bool isDir, const char *name, int num, bool fromArgv) {
 			fread(&ndsHeader.headerCRC16, sizeof(u16), 1, fp);
 		}
 
-		if (num < 40) {
+		if (num < MAX_PAGE_ITEMS) {
 			tonccpy(gameTid[num], ndsHeader.gameCode, 4);
 			isTwlm[num] = (strcmp(gameTid[num], "SRLA") == 0);
 			headerCRC[num] = ndsHeader.headerCRC16;
@@ -723,7 +901,7 @@ void getGameInfo(bool isDir, const char *name, int num, bool fromArgv) {
 			 || (ndsHeader.arm7executeAddress >= 0x037F0000 && ndsHeader.arm7destination >= 0x037F0000))) {
 				isModernHomebrew[num] = false; // Homebrew is old (requires a DLDI driver to read from SD)
 			}
-			if (!ms().secondaryDevice && num < 40) {
+			if (!ms().secondaryDevice && num < MAX_PAGE_ITEMS) {
 				if (ndsHeader.arm9binarySize == 0x54620 && ndsHeader.arm7binarySize == 0x1538) {		// XRoar 0.24fp3
 					requiresRamDisk[num] = true;
 				}
@@ -732,7 +910,7 @@ void getGameInfo(bool isDir, const char *name, int num, bool fromArgv) {
 			isDSiWare[num] = true; // Is a DSiWare game
 		}
 
-		if (num < 40 && !isNdz[num] && !isHomebrew[num]) {
+		if (num < MAX_PAGE_ITEMS && !isNdz[num] && !isHomebrew[num]) {
 			// Check if ROM needs a donor ROM
 			bool dsiEnhancedMbk = (isDSiMode() && *(u32*)0x02FFE1A0 == 0x00403000 && sys().arm7SCFGLocked());
 			if (isDSiMode() && (a7mbk6[num] == (dsiEnhancedMbk ? 0x080037C0 : 0x00403000) || (ndsHeader.gameCode[0] == 'H' && ndsHeader.arm7binarySize < 0xC000 && ndsHeader.arm7idestination == 0x02E80000 && (REG_MBK9 & 0x00FFFFFF) != 0x00FFFF0F)) && sys().arm7SCFGLocked()) {
@@ -900,7 +1078,7 @@ static void iconUpdateInternal(bool isDir, const char *name, int num, int sprite
 	const bool isPeek = (spriteIdxOverride >= 0);
 	const int spriteIdx = isPeek ? spriteIdxOverride : ((num == -1) ? ICON_MOVING_BANK : ICON_GRID_BANK(num));
 	if (num == -1)
-		num = 40;
+		num = MOVING_APP_SLOT;
 
 	const bool isNds = (bnrRomType[num] == 0);
 
@@ -911,8 +1089,9 @@ static void iconUpdateInternal(bool isDir, const char *name, int num, int sprite
 			loadUnkIcon(spriteIdx);
 		} else if (bnriconisDSi[num]) {
 			logPrint("Custom icon found!");
-			loadIcon(ndsBanner.dsi_icon[0], ndsBanner.dsi_palette[bnriconPalLine[num]], spriteIdx, !isPeek);
-			if (!isPeek) bnriconPalLoaded[num] = bnriconPalLine[num];
+			const bool twlAnim = !isPeek && !(ms().is3DSEnhanced() && grid3DSRows >= 4);
+			loadIcon(ndsBanner.dsi_icon[0], ndsBanner.dsi_palette[bnriconPalLine[num]], spriteIdx, twlAnim);
+			if (!isPeek && twlAnim) bnriconPalLoaded[num] = bnriconPalLine[num];
 		} else {
 			logPrint("Custom icon found!");
 			loadIcon(ndsBanner.icon, ndsBanner.palette, spriteIdx, false);
@@ -987,8 +1166,9 @@ static void iconUpdateInternal(bool isDir, const char *name, int num, int sprite
 		logPrint("NDS icon found!");
 		sNDSBannerExt &ndsBanner = bnriconTile[num];
 		if (bnriconisDSi[num]) {
-			loadIcon(ndsBanner.dsi_icon[0], ndsBanner.dsi_palette[bnriconPalLine[num]], spriteIdx, !isPeek);
-			if (!isPeek) bnriconPalLoaded[num] = bnriconPalLine[num];
+			const bool twlAnim = !isPeek && !(ms().is3DSEnhanced() && grid3DSRows >= 4);
+			loadIcon(ndsBanner.dsi_icon[0], ndsBanner.dsi_palette[bnriconPalLine[num]], spriteIdx, twlAnim);
+			if (!isPeek && twlAnim) bnriconPalLoaded[num] = bnriconPalLine[num];
 		} else {
 			loadIcon(ndsBanner.icon, ndsBanner.palette, spriteIdx, false);
 		}
@@ -1075,6 +1255,18 @@ void iconUpdatePeek(bool isDir, const char *name, int listPos, int peekIdx) {
 	if (peekIdx < 0 || peekIdx >= ICON_PEEK_BANKS)
 		return;
 	iconUpdateInternal(isDir, name, listPos, ICON_PEEK_BASE + peekIdx);
+}
+
+void iconUpdateZoomDirect(bool isDir, const char *name, int listPos) {
+	if (listPos < 0 || listPos >= MAX_PAGE_ITEMS)
+		return;
+	if (listPos < GRID3DS_VISIBLE) {
+		iconUpdateInternal(isDir, name, listPos, -1);
+	} else if (listPos < GRID3DS_VISIBLE + ICON_PEEK_BANKS) {
+		iconUpdateInternal(isDir, name, listPos, ICON_PEEK_BASE + (listPos - GRID3DS_VISIBLE));
+	} else {
+		iconUpdateInternal(isDir, name, listPos, ICON_ZOOM_BASE + (listPos - (GRID3DS_VISIBLE + ICON_PEEK_BANKS)));
+	}
 }
 
 void writeBannerText(std::string_view name, std::string_view text) { writeBannerText(FontGraphic::utf8to16(name), FontGraphic::utf8to16(text)); }

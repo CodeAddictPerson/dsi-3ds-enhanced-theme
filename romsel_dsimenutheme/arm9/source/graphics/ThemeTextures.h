@@ -87,6 +87,9 @@ private:
 	bool drawBoxArtPng(const char* filename, bool inMem);
 public:
 	void drawOverBoxArt(uint photoWidth, uint photoHeight);
+	void startBoxArtFade3DS(int x, int y, int w, int h);
+	void tickBoxArtFade3DS();
+	void cancelBoxArtFade3DS();
 	void drawOverRotatingCubes();
 	void drawOverRotatingCubesBottom();
 

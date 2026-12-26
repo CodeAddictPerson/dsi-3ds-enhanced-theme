@@ -21,6 +21,13 @@ static u16 _peekPaletteCache[ICON_PEEK_BANKS][16];
 static glImage _peekIcon[ICON_PEEK_BANKS][1];
 static bool peekInitialized = false;
 
+static int _zoomTexID[ICON_ZOOM_BANKS];
+static u16 _zoomPaletteCache[ICON_ZOOM_BANKS][16];
+static glImage _zoomIcon[ICON_ZOOM_BANKS][1];
+static bool zoomInitialized = false;
+static bool zoomModeDirect40 = false;
+bool zoomBanksReady = false;
+
 static u8 clearTiles[(32 * 256) / 2] = {0};
 static u16 blackPalette[16 * 8] = {0};
 
@@ -61,6 +68,31 @@ void glLoadPeekIcon(int peekIdx, const u16 *_palette, const u8 *_tiles) {
 	_peekIcon[peekIdx][0].u_off = 0;
 	_peekIcon[peekIdx][0].v_off = 0;
 	_peekIcon[peekIdx][0].textureID = textureID;
+}
+
+const glImage *getZoomIcon(int zoomIdx) {
+	if (zoomIdx < 0 || zoomIdx >= ICON_ZOOM_BANKS || !zoomInitialized)
+		return NULL;
+	return _zoomIcon[zoomIdx];
+}
+
+void glLoadZoomIcon(int zoomIdx, const u16 *_palette, const u8 *_tiles) {
+	if (zoomIdx < 0 || zoomIdx >= ICON_ZOOM_BANKS)
+		return;
+	swiCopy(_palette, _zoomPaletteCache[zoomIdx], 4 * sizeof(u16) | COPY_MODE_COPY | COPY_MODE_WORD);
+	const int textureID = _zoomTexID[zoomIdx];
+	glBindTexture(0, textureID);
+	if (!glTexImage2D(0, 0, GL_RGB16, TEXTURE_SIZE_32, TEXTURE_SIZE_32, 0,
+			TEXGEN_OFF | GL_TEXTURE_COLOR0_TRANSPARENT, _tiles)) {
+		zoomBanksReady = false;
+		nocashMessage("glTexImage2D failed for zoom icon bank!");
+	}
+	glColorTableEXT(0, 0, 16, 0, 0, _palette);
+	_zoomIcon[zoomIdx][0].width = 32;
+	_zoomIcon[zoomIdx][0].height = 32;
+	_zoomIcon[zoomIdx][0].u_off = 0;
+	_zoomIcon[zoomIdx][0].v_off = 0;
+	_zoomIcon[zoomIdx][0].textureID = textureID;
 }
 
 /**
@@ -205,15 +237,38 @@ void glReloadIconPalette(int num) {
  * they have been corrupted.
  */
 void reloadIconPalettes() {
-	for (int i = 0; i < activeIconGridBanks; i++) {
-		glReloadIconPalette(i);
-	}
-	glReloadIconPalette(ICON_MOVING_BANK);
-	if (peekInitialized) {
-		for (int i = 0; i < ICON_PEEK_BANKS; i++) {
-			glBindTexture(0, _peekTexID[i]);
-			glColorTableEXT(0, 0, 16, 0, 0, _peekPaletteCache[i]);
+	// Spread repairs safely across blanking intervals so VRAM_E never stays
+	// unmapped into active display scanlines (causes black flicker on 4-row zoom).
+	static int cursor = 0;
+	const int totalMain = activeIconGridBanks;
+	const int totalPeek = peekInitialized ? ICON_PEEK_BANKS : 0;
+	const int totalZoom = zoomInitialized ? ICON_ZOOM_BANKS : 0;
+	const int total = totalMain + 1 + totalPeek + totalZoom;
+	if (total <= 0)
+		return;
+	if (cursor >= total)
+		cursor = 0;
+
+	int processed = 0;
+	while (processed < total && processed < 10) {
+		if (!vramSafeToUnmap())
+			return;
+		const int idx = cursor;
+		if (idx < totalMain) {
+			glReloadIconPalette(idx);
+		} else if (idx == totalMain) {
+			glReloadIconPalette(ICON_MOVING_BANK);
+		} else if (idx < totalMain + 1 + totalPeek) {
+			const int p = idx - (totalMain + 1);
+			glBindTexture(0, _peekTexID[p]);
+			glColorTableEXT(0, 0, 16, 0, 0, _peekPaletteCache[p]);
+		} else {
+			const int z = idx - (totalMain + 1 + totalPeek);
+			glBindTexture(0, _zoomTexID[z]);
+			glColorTableEXT(0, 0, 16, 0, 0, _zoomPaletteCache[z]);
 		}
+		cursor = (cursor + 1) % total;
+		processed++;
 	}
 }
 /**
@@ -261,13 +316,19 @@ void iconManagerInit() {
 			   TWL_TEX_HEIGHT, true);
 	}
 
-	// Allocate static 32x32 edge-peek banks (3.0 KB total) only for 3DS Enhanced.
+	// Allocate static 32x32 edge-peek banks (3.0 KB) only for 3DS Enhanced.
+	// The 19 extra zoom banks (9.5 KB) are allocated dynamically when entering
+	// 4/5/6-row views by shrinking main banks 0..14 from 256px to 32px, freeing
+	// 52.5 KB of Bank A VRAM so all 40 icons stay resident with ~48 KB headroom.
 	if (ms().is3DSEnhanced()) {
 		glGenTextures(ICON_PEEK_BANKS, _peekTexID);
 		for (int i = 0; i < ICON_PEEK_BANKS; i++) {
 			glLoadPeekIcon(i, tex().iconUnknownTexture()->palette(), tex().iconUnknownTexture()->bytes());
 		}
 		peekInitialized = true;
+		zoomInitialized = false;
+		zoomModeDirect40 = false;
+		zoomBanksReady = true;
 	}
 
 	// Safe to log here: main thread, and this is where VRAM exhaustion would first
@@ -277,4 +338,69 @@ void iconManagerInit() {
 
 	// set initialized.
 	initialized = true;
+}
+
+static inline void waitEarlyVBlank() {
+	if (!vramSafeToUnmap() || REG_VCOUNT > 240)
+		swiWaitForVBlank();
+}
+
+bool setIconZoomMode(bool direct40) {
+	if (!ms().is3DSEnhanced())
+		return false;
+	if (direct40 == zoomModeDirect40)
+		return true;
+
+	waitEarlyVBlank();
+
+	if (direct40) {
+		// Replace 15 x 4 KB animated main banks with 15 x 0.5 KB static banks (frees 52.5 KB)
+		glDeleteTextures(GRID3DS_VISIBLE, _iconTexID);
+		glGenTextures(GRID3DS_VISIBLE, _iconTexID);
+		for (int i = 0; i < GRID3DS_VISIBLE; i++) {
+			if (!vramSafeToUnmap()) swiWaitForVBlank();
+			glLoadIcon(i, tex().iconUnknownTexture()->palette(), tex().iconUnknownTexture()->bytes(), 32, true);
+		}
+		// Allocate 19 x 0.5 KB zoom banks (9.5 KB total -> ~48 KB Bank A headroom)
+		zoomBanksReady = true;
+		waitEarlyVBlank();
+		glGenTextures(ICON_ZOOM_BANKS, _zoomTexID);
+		for (int i = 0; i < ICON_ZOOM_BANKS; i++) {
+			if (!vramSafeToUnmap()) swiWaitForVBlank();
+			glLoadZoomIcon(i, tex().iconUnknownTexture()->palette(), tex().iconUnknownTexture()->bytes());
+		}
+		if (!zoomBanksReady) {
+			// Roll back cleanly to 1..3-row animated mode if allocation failed
+			waitEarlyVBlank();
+			glDeleteTextures(ICON_ZOOM_BANKS, _zoomTexID);
+			zoomInitialized = false;
+			glDeleteTextures(GRID3DS_VISIBLE, _iconTexID);
+			glGenTextures(GRID3DS_VISIBLE, _iconTexID);
+			for (int i = 0; i < GRID3DS_VISIBLE; i++) {
+				if (!vramSafeToUnmap()) swiWaitForVBlank();
+				glLoadIcon(i, tex().iconUnknownTexture()->palette(), tex().iconUnknownTexture()->bytes(),
+					   TWL_TEX_HEIGHT, true);
+			}
+			zoomModeDirect40 = false;
+			return false;
+		}
+		zoomInitialized = true;
+		zoomModeDirect40 = true;
+		return true;
+	} else {
+		// Free zoom banks and restore 15 x 4 KB animated main banks
+		if (zoomInitialized) {
+			glDeleteTextures(ICON_ZOOM_BANKS, _zoomTexID);
+			zoomInitialized = false;
+		}
+		glDeleteTextures(GRID3DS_VISIBLE, _iconTexID);
+		glGenTextures(GRID3DS_VISIBLE, _iconTexID);
+		for (int i = 0; i < GRID3DS_VISIBLE; i++) {
+			if (!vramSafeToUnmap()) swiWaitForVBlank();
+			glLoadIcon(i, tex().iconUnknownTexture()->palette(), tex().iconUnknownTexture()->bytes(),
+				   TWL_TEX_HEIGHT, true);
+		}
+		zoomModeDirect40 = false;
+		return true;
+	}
 }

@@ -130,11 +130,36 @@ extern int file_count;
 extern int last_used_box;
 extern bool backFound;
 
+int grid3DSRows = 3; // 1..4 (default 3 = authentic 5x3)
+bool zoomAnimActive = false;
+bool zoomModeSwapping = false;
+int zoomAnimFrame = 0;
+Grid3DSLayout zoomAnimFromL = { 3, 5, 44, 44, 20, 31, 40, 32, 4 };
+int zoomAnimFromScrollCol = 0;
+int zoomAnimFromScrollPx = 0;
+static constexpr int ZOOM_ANIM_FRAMES = 10;
+static const u16 kZoomEase[ZOOM_ANIM_FRAMES + 1] = {
+	0, 50, 96, 138, 174, 204, 226, 242, 251, 255, 256
+};
 int grid3DSScrollCol[2] = {0, 0};
 int grid3DSScrollPx[2] = {0, 0};
+volatile int pendingScrollCol3DS = -1;
 bool grid3DSScrollDrag = false;
 static int cursor3DSDrawX = GRID3DS_ORIGIN_X;
 static int cursor3DSDrawY = GRID3DS_ORIGIN_Y;
+
+static const Grid3DSLayout kGrid3DSLayouts[4] = {
+	// rows, cols, pitchX, pitchY, originX, originY, tileSize, iconSize, iconOff
+	{ 1, 3, 76, 76, 16, 58, 72, 64, 4 }, // 3x1 max zoom-in  (exact 2x 64x64 icons)
+	{ 2, 4, 56, 58, 19, 40, 50, 40, 5 }, // 4x2 large
+	{ 3, 5, 44, 44, 20, 31, 40, 32, 4 }, // 5x3 default      (exact 1x 32x32 icons)
+	{ 4, 7, 32, 32, 18, 32, 28, 22, 3 }, // 7x4 compact      (40-bank direct)
+};
+
+const Grid3DSLayout &grid3DSLayout() {
+	const int idx = std::clamp(grid3DSRows, 1, 4) - 1;
+	return kGrid3DSLayouts[idx];
+}
 bool cursor3DSSnap = true;
 int pressed3DSUI = 0;
 int pressed3DSUITimer = 0;
@@ -162,18 +187,20 @@ bool perGame3DSIsAction[3] = {false, false, false};
 int grid3DSMaxScrollCol(int lastUsedBox) {
 	if (lastUsedBox < 0)
 		return 0;
-	const int totalCols = (lastUsedBox / GRID3DS_ROWS) + 1;
-	return std::max(0, totalCols - GRID3DS_COLS);
+	const Grid3DSLayout &L = grid3DSLayout();
+	const int totalCols = (lastUsedBox / L.rows) + 1;
+	return std::max(0, totalCols - L.cols);
 }
 
 void grid3DSEnsureVisible(int curPos, int lastUsedBox) {
 	const int dev = ms().secondaryDevice;
+	const Grid3DSLayout &L = grid3DSLayout();
 	const int maxScroll = grid3DSMaxScrollCol(lastUsedBox);
-	const int curCol = std::max(0, curPos) / GRID3DS_ROWS;
+	const int curCol = std::max(0, curPos) / L.rows;
 	if (curCol < grid3DSScrollCol[dev])
 		grid3DSScrollCol[dev] = curCol;
-	else if (curCol >= grid3DSScrollCol[dev] + GRID3DS_COLS)
-		grid3DSScrollCol[dev] = curCol - (GRID3DS_COLS - 1);
+	else if (curCol >= grid3DSScrollCol[dev] + L.cols)
+		grid3DSScrollCol[dev] = curCol - (L.cols - 1);
 	grid3DSScrollCol[dev] = std::clamp(grid3DSScrollCol[dev], 0, maxScroll);
 }
 
@@ -1055,7 +1082,7 @@ void vBlankHandler() {
 			if (showdialogbox && dbox_Ypos == -192) {
 				// Reload the dialog box palettes here...
 				reloadDboxPalette();
-			} else if (!showdialogbox) {
+			} else if (!showdialogbox && !isIconStagingBusy()) {
 				reloadIconPalettes();
 			}
 			vblankRefreshCounter = 0;
@@ -1406,15 +1433,19 @@ void vBlankHandler() {
 
 	if (displayGameIcons || dbox_showIcon) {
 		// Playback animated icons
+		const Grid3DSLayout &L = grid3DSLayout();
 		const int winStart = ms().is3DSEnhanced()
-			? (grid3DSScrollCol[ms().secondaryDevice] * GRID3DS_ROWS)
+			? (L.rows >= 4 ? 0 : grid3DSScrollCol[ms().secondaryDevice] * L.rows)
 			: (CURPOS - ICON_GRID_MAX_OFFSET);
 		const int winEnd = ms().is3DSEnhanced()
-			? (winStart + GRID3DS_VISIBLE - 1)
+			? (L.rows >= 4 ? (GRID3DS_VISIBLE - 1) : (winStart + L.cols * L.rows - 1))
 			: (CURPOS + ICON_GRID_MAX_OFFSET);
-		for (int i = 0; i < ((movingApp != -1) ? 41 : 40); i++) {
+		const int pageItems = ms().is3DSEnhanced() ? MAX_PAGE_ITEMS : 40;
+		for (int i = 0; i < ((movingApp != -1) ? PAGE_ARRAY_SIZE : pageItems); i++) {
+			if (i >= pageItems && i != MOVING_APP_SLOT)
+				continue;
 			if (bnriconisDSi[i] && playBannerSequence(i) && !updateFrame) {
-				updateFrame = (displayGameIcons && (ms().theme != TWLSettings::EThemeSaturn)) ? ((i >= winStart && i <= winEnd) || i == 40) : (i == CURPOS);
+				updateFrame = (displayGameIcons && (ms().theme != TWLSettings::EThemeSaturn)) ? ((i >= winStart && i <= winEnd) || i == MOVING_APP_SLOT) : (i == CURPOS);
 			}
 		}
 	}
@@ -1432,15 +1463,17 @@ void vBlankHandler() {
 			updateFrame = true;
 		}
 		// 2. Smooth 60 FPS horizontal column scroll easing
+		const Grid3DSLayout &L = grid3DSLayout();
 		const int dev = ms().secondaryDevice;
 		const int maxScrollCol = grid3DSMaxScrollCol(last_used_box);
 		grid3DSScrollCol[dev] = std::clamp(grid3DSScrollCol[dev], 0, maxScrollCol);
-		const int targetScrollPx = grid3DSScrollCol[dev] * GRID3DS_PITCH_X;
+		const int targetScrollPx = grid3DSScrollCol[dev] * L.pitchX;
+		const bool waitSwap = (pendingScrollCol3DS >= 0);
 		if (grid3DSScrollDrag) {
 			updateFrame = true;
-		} else if (cursor3DSSnap) {
+		} else if (!waitSwap && cursor3DSSnap) {
 			grid3DSScrollPx[dev] = targetScrollPx;
-		} else if (grid3DSScrollPx[dev] != targetScrollPx) {
+		} else if (!waitSwap && grid3DSScrollPx[dev] != targetScrollPx) {
 			const int diff = targetScrollPx - grid3DSScrollPx[dev];
 			int step = diff / 3;
 			if (step == 0) step = (diff > 0) ? 1 : -1;
@@ -1448,9 +1481,11 @@ void vBlankHandler() {
 			updateFrame = true;
 		}
 		// 3. Smooth 60 FPS glowing cursor glide between tiles
-		const int targetTx = GRID3DS_ORIGIN_X + (CURPOS / GRID3DS_ROWS) * GRID3DS_PITCH_X - grid3DSScrollPx[dev];
-		const int targetTy = GRID3DS_ORIGIN_Y + (CURPOS % GRID3DS_ROWS) * GRID3DS_PITCH_Y;
-		if (cursor3DSSnap) {
+		const int targetTx = L.originX + (CURPOS / L.rows) * L.pitchX - grid3DSScrollPx[dev];
+		const int targetTy = L.originY + (CURPOS % L.rows) * L.pitchY;
+		if (waitSwap) {
+			// Hold cursor/slide until atomic main+peek VRAM upload commits
+		} else if (cursor3DSSnap) {
 			cursor3DSDrawX = targetTx;
 			cursor3DSDrawY = targetTy;
 			cursor3DSSnap = false;
@@ -1481,6 +1516,17 @@ void vBlankHandler() {
 			pressed3DSUITimer--;
 			if (pressed3DSUITimer == 0) {
 				pressed3DSUI = 0;
+			}
+			updateFrame = true;
+		}
+		if (zoomAnimActive) {
+			if (!hasPendingIconUpdates()) {
+				zoomAnimFrame++;
+				if (zoomAnimFrame >= ZOOM_ANIM_FRAMES) {
+					zoomAnimActive = false;
+					zoomAnimFrame = 0;
+					cursor3DSSnap = true;
+				}
 			}
 			updateFrame = true;
 		}
@@ -1624,26 +1670,66 @@ void vBlankHandler() {
 			// }
 
 		if (ms().is3DSEnhanced()) {
-			// Authentic 3DS HOME Menu 5x3 grid layout with smooth 60 FPS slide easing
+			// Authentic 3DS HOME Menu zoomable 1..6-row grid layout with smooth 60 FPS slide easing
+			const Grid3DSLayout &L = grid3DSLayout();
 			const int dev = ms().secondaryDevice;
 			const int scrollCol = grid3DSScrollCol[dev];
 			const int scrollPx = grid3DSScrollPx[dev];
-			const int firstIdx = scrollCol * GRID3DS_ROWS;
+			const int firstIdx = scrollCol * L.rows;
+			const bool direct40 = (L.rows >= 4);
+			const bool zAnim = zoomAnimActive;
+			const int zE = zAnim ? kZoomEase[std::clamp(zoomAnimFrame, 0, ZOOM_ANIM_FRAMES)] : 256;
+			const Grid3DSLayout &FL = zoomAnimFromL;
+			// Snap intermediate morph sizes to even integers so icons stay dead-center with zero 1px wobble
+			const int rawTileSize = zAnim ? (FL.tileSize + (((L.tileSize - FL.tileSize) * zE) >> 8)) : L.tileSize;
+			const int rawIconSize = zAnim ? (FL.iconSize + (((L.iconSize - FL.iconSize) * zE) >> 8)) : L.iconSize;
+			const int curTileSize = zAnim ? ((rawTileSize + 1) & ~1) : rawTileSize;
+			const int curIconSize = zAnim ? ((rawIconSize + 1) & ~1) : rawIconSize;
+			const int curIconOff  = (curTileSize - curIconSize) / 2;
+			const s32 tileScale = (curTileSize * inttof32(1)) / 40;
+			const int tilePad = (2 * curTileSize) / 40;
+			const int tileSpriteSpan = curTileSize + tilePad;
+			auto drawTileBox = [&](int bx, int by, const glImage *spr) {
+				if (curTileSize == 40) glSprite(bx - 2, by - 2, GL_FLIP_NONE, spr);
+				else glSpriteScale(bx - tilePad, by - tilePad, tileScale, GL_FLIP_NONE, spr);
+			};
 
 			// Dynamic scrollable tray endcaps:
 			// Tray stays seamlessly open edge-to-edge on sides that still have more columns/pages,
 			// and only closes with a crisp rounded endcap at the true start/end boundary!
-			const int maxColIdx = std::max(GRID3DS_COLS - 1, last_used_box / GRID3DS_ROWS);
-			const int trayLeftX = (PAGENUM == 0) ? (GRID3DS_ORIGIN_X - 9 - scrollPx) : -100;
-			const int trayRightX = (file_count <= (PAGENUM + 1) * 40)
-				? (GRID3DS_ORIGIN_X + maxColIdx * GRID3DS_PITCH_X + 40 + 12 - scrollPx)
+			const int pageItems = MAX_PAGE_ITEMS;
+			const int maxColIdx = std::max(L.cols - 1, last_used_box / L.rows);
+			const int toTrayLeftX = (PAGENUM == 0) ? (L.originX - 9 - scrollPx) : -100;
+			const int toTrayRightX = (file_count <= (PAGENUM + 1) * pageItems)
+				? (L.originX + maxColIdx * L.pitchX + L.tileSize + 12 - scrollPx)
 				: 400;
+			int trayLeftX = toTrayLeftX;
+			int trayRightX = toTrayRightX;
+			if (zoomModeSwapping) {
+				// Keep tray, bottom Open bar, and arrows steady while VRAM banks resize for 3<->4.
+			} else if (zAnim) {
+				const int fromMaxColIdx = std::max(FL.cols - 1, last_used_box / FL.rows);
+				const int fromTrayLeftX = (PAGENUM == 0) ? (FL.originX - 9 - zoomAnimFromScrollPx) : -100;
+				const int fromTrayRightX = (file_count <= (PAGENUM + 1) * pageItems)
+					? (FL.originX + fromMaxColIdx * FL.pitchX + FL.tileSize + 12 - zoomAnimFromScrollPx)
+					: 400;
+				trayLeftX = fromTrayLeftX + (((toTrayLeftX - fromTrayLeftX) * zE) >> 8);
+				trayRightX = fromTrayRightX + (((toTrayRightX - fromTrayRightX) * zE) >> 8);
+			}
+			const int dimBri = invertedColors ? 31 : (bottomScreenBrightness / 8);
+			auto dimCol = [&](u16 c) -> u16 {
+				if (dimBri >= 31) return c;
+				const int r = ((c & 31) * dimBri) >> 5;
+				const int g = (((c >> 5) & 31) * dimBri) >> 5;
+				const int b = (((c >> 10) & 31) * dimBri) >> 5;
+				return RGB15(r, g, b);
+			};
 			{
 				static const u8 kTrayCut[10] = {10, 7, 5, 3, 2, 2, 1, 1, 0, 0};
-				const u16 gutterCol = RGB15(28, 28, 29); // matches bottom.grf (224,224,232)
-				const u16 grooveCol = RGB15(27, 27, 28); // matches bottom.grf (216,216,224)
-				const u16 borderCol = RGB15(25, 25, 27); // matches bottom.grf (200,200,216)
-				const u16 bevelCol  = RGB15(31, 31, 31); // matches bottom.grf (248,248,255)
+				const u16 gutterCol = dimCol(RGB15(28, 28, 29)); // matches bottom.grf (224,224,232)
+				const u16 grooveCol = dimCol(RGB15(27, 27, 28)); // matches bottom.grf (216,216,224)
+				const u16 borderCol = dimCol(RGB15(25, 25, 27)); // matches bottom.grf (200,200,216)
+				const u16 bevelCol  = dimCol(RGB15(31, 31, 31)); // matches bottom.grf (248,248,255)
 				glPolyFmt(POLY_ALPHA(31) | POLY_CULL_NONE | POLY_ID(0));
 
 				// Left rounded endcap (visible only near the true start of the list)
@@ -1718,26 +1804,92 @@ void vBlankHandler() {
 					}
 				}
 			}
+			// Restore dimmed tint after glBoxFilled overwrote glColor (keeps tiles dimmed evenly behind SELECT menu)
+			if (!invertedColors) {
+				glColor(RGB15(dimBri, dimBri, dimBri));
+			}
 
-			for (int col = -1; col <= GRID3DS_COLS; col++) {
-				for (int row = 0; row < GRID3DS_ROWS; row++) {
-					const int i = firstIdx + col * GRID3DS_ROWS + row;
-					if (i < 0 || i > 39)
+			const int colStart = direct40 ? 0 : -1;
+			const int colEnd = direct40 ? (L.cols - 1) : L.cols;
+			// Allow 4-row scrolling to peek cleanly on both edges when more columns exist.
+			const int drawColStart = (L.rows == 4) ? -1 : colStart;
+			const int drawColEnd = (L.rows == 4) ? L.cols : colEnd;
+			if (zoomModeSwapping) {
+				// Keep tray, bottom Open bar, and arrows steady while VRAM banks resize for 3<->4.
+			} else if (zAnim) {
+				const int clipL = std::max(0, trayLeftX + 1);
+				const int clipR = std::min(256, trayRightX - 1);
+				const int winStart = firstIdx;
+				const int winEnd = firstIdx + L.cols * L.rows - 1;
+				for (int i = 0; i < pageItems; i++) {
+					if (i > last_used_box)
+						break;
+					const int oldX = FL.originX + (i / FL.rows) * FL.pitchX - zoomAnimFromScrollPx;
+					const int oldY = FL.originY + (i % FL.rows) * FL.pitchY;
+					const int newX = L.originX + (i / L.rows) * L.pitchX - scrollPx;
+					const int newY = L.originY + (i % L.rows) * L.pitchY;
+					const int tx = oldX + (((newX - oldX) * zE) >> 8);
+					const int ty = oldY + (((newY - oldY) * zE) >> 8);
+					if (tx + tileSpriteSpan <= clipL || tx - tilePad >= clipR || ty + curTileSize <= 22 || ty >= 168)
 						continue;
 
-					const bool isLeftPeek = (col == -1);
-					const bool isRightPeek = (col == GRID3DS_COLS);
-					const int tx = GRID3DS_ORIGIN_X + (scrollCol + col) * GRID3DS_PITCH_X - scrollPx;
-					const int ty = GRID3DS_ORIGIN_Y + row * GRID3DS_PITCH_Y;
+					const int relCol = (i / L.rows) - scrollCol;
+					const int relRow = i % L.rows;
+					const bool inMain = (i >= winStart && i <= winEnd);
+					const bool isLP = (!direct40 && relCol == -1 && relRow < L.rows);
+					const bool isRP = (!direct40 && relCol == L.cols && relRow < L.rows);
+
+					if (i < spawnedtitleboxes) {
+						if (isDirectory[i]) {
+							const bool isBack = (PAGENUM == 0 && backFound && i == 0);
+							if (isBack && tex().folderBackImage()) {
+								drawTileBox(tx, ty, tex().folderBackImage());
+							} else {
+								drawTileBox(tx, ty, tex().folderImage());
+								if (customIcon[i]) {
+									if (direct40) drawIconDirectScaled(tx + curIconOff, ty + curIconOff, i, curIconSize);
+									else if (isLP) drawIconPeekScaled(tx + curIconOff, ty + curIconOff, i, ICON_PEEK_LEFT_BANK(relRow), curIconSize);
+									else if (isRP) drawIconPeekScaled(tx + curIconOff, ty + curIconOff, i, ICON_PEEK_RIGHT_BANK(relRow), curIconSize);
+									else if (inMain) drawIconScaled(tx + curIconOff, ty + curIconOff, i, curIconSize);
+								}
+							}
+						} else if (!applaunchprep || CURPOS != i) {
+							drawTileBox(tx, ty, tex().boxfullImage());
+							if (bnrSysSettings[i]) {
+								glSpriteScale(tx + curIconOff, ty + curIconOff, (curIconSize * inttof32(1)) / 64, GL_FLIP_NONE, &tex().settingsImage()[1]);
+							} else if (direct40) {
+								drawIconDirectScaled(tx + curIconOff, ty + curIconOff, i, curIconSize);
+							} else if (isLP) {
+								drawIconPeekScaled(tx + curIconOff, ty + curIconOff, i, ICON_PEEK_LEFT_BANK(relRow), curIconSize);
+							} else if (isRP) {
+								drawIconPeekScaled(tx + curIconOff, ty + curIconOff, i, ICON_PEEK_RIGHT_BANK(relRow), curIconSize);
+							} else if (inMain) {
+								drawIconScaled(tx + curIconOff, ty + curIconOff, i, curIconSize);
+							}
+						}
+					} else if (!ms().hideEmptyBoxes) {
+						drawTileBox(tx, ty, tex().boxemptyImage());
+					}
+				}
+			} else for (int col = drawColStart; col <= drawColEnd; col++) {
+				for (int row = 0; row < L.rows; row++) {
+					const int i = firstIdx + col * L.rows + row;
+					if (i < 0 || i >= pageItems)
+						continue;
+					// In 5/6-row views, never draw empty trailing tiles beyond the 40-item page.
+					const bool isLeftPeek = (!direct40 && col == -1);
+					const bool isRightPeek = (!direct40 && col == L.cols);
+					const int tx = L.originX + (scrollCol + col) * L.pitchX - scrollPx;
+					const int ty = L.originY + row * L.pitchY;
 					// Clip cleanly against the live scrolling tray endcaps using full sprite bounds
 					const int clipL = std::max(0, trayLeftX + 1);
 					const int clipR = std::min(256, trayRightX - 1);
-					if (tx + 42 <= clipL || tx - 2 >= clipR)
+					if (tx + tileSpriteSpan <= clipL || tx - tilePad >= clipR)
 						continue;
 
-					if (movingApp != -1 && i == movingApp - PAGENUM * 40) {
+					if (movingApp != -1 && i == movingApp - PAGENUM * pageItems) {
 						if (!ms().hideEmptyBoxes)
-							glSprite(tx - 2, ty - 2, GL_FLIP_NONE, tex().boxemptyImage());
+							drawTileBox(tx, ty, tex().boxemptyImage());
 						continue;
 					}
 
@@ -1745,29 +1897,32 @@ void vBlankHandler() {
 						if (isDirectory[i]) {
 							const bool isBack = (PAGENUM == 0 && backFound && i == 0);
 							if (isBack && tex().folderBackImage()) {
-								glSprite(tx - 2, ty - 2, GL_FLIP_NONE, tex().folderBackImage());
+								drawTileBox(tx, ty, tex().folderBackImage());
 							} else {
-								glSprite(tx - 2, ty - 2, GL_FLIP_NONE, tex().folderImage());
+								drawTileBox(tx, ty, tex().folderImage());
 								if (customIcon[i]) {
-									if (isLeftPeek) drawIconPeek(tx + 4, ty + 4, i, ICON_PEEK_LEFT_BANK(row));
-									else if (isRightPeek) drawIconPeek(tx + 4, ty + 4, i, ICON_PEEK_RIGHT_BANK(row));
-									else drawIcon(tx + 4, ty + 4, i);
+									if (direct40) drawIconDirectScaled(tx + L.iconOff, ty + L.iconOff, i, L.iconSize);
+									else if (isLeftPeek) drawIconPeekScaled(tx + L.iconOff, ty + L.iconOff, i, ICON_PEEK_LEFT_BANK(row), L.iconSize);
+									else if (isRightPeek) drawIconPeekScaled(tx + L.iconOff, ty + L.iconOff, i, ICON_PEEK_RIGHT_BANK(row), L.iconSize);
+									else drawIconScaled(tx + L.iconOff, ty + L.iconOff, i, L.iconSize);
 								}
 							}
 						} else if (!applaunchprep || CURPOS != i) {
-							glSprite(tx - 2, ty - 2, GL_FLIP_NONE, tex().boxfullImage());
+							drawTileBox(tx, ty, tex().boxfullImage());
 							if (bnrSysSettings[i]) {
-								glSpriteScale(tx + 4, ty + 4, inttof32(1) / 2, GL_FLIP_NONE, &tex().settingsImage()[1]);
+								glSpriteScale(tx + L.iconOff, ty + L.iconOff, (L.iconSize * inttof32(1)) / 64, GL_FLIP_NONE, &tex().settingsImage()[1]);
+							} else if (direct40) {
+								drawIconDirectScaled(tx + L.iconOff, ty + L.iconOff, i, L.iconSize);
 							} else if (isLeftPeek) {
-								drawIconPeek(tx + 4, ty + 4, i, ICON_PEEK_LEFT_BANK(row));
+								drawIconPeekScaled(tx + L.iconOff, ty + L.iconOff, i, ICON_PEEK_LEFT_BANK(row), L.iconSize);
 							} else if (isRightPeek) {
-								drawIconPeek(tx + 4, ty + 4, i, ICON_PEEK_RIGHT_BANK(row));
+								drawIconPeekScaled(tx + L.iconOff, ty + L.iconOff, i, ICON_PEEK_RIGHT_BANK(row), L.iconSize);
 							} else {
-								drawIcon(tx + 4, ty + 4, i);
+								drawIconScaled(tx + L.iconOff, ty + L.iconOff, i, L.iconSize);
 							}
 						}
 					} else if (!ms().hideEmptyBoxes) {
-						glSprite(tx - 2, ty - 2, GL_FLIP_NONE, tex().boxemptyImage());
+						drawTileBox(tx, ty, tex().boxemptyImage());
 					}
 				}
 			}
@@ -1777,17 +1932,17 @@ void vBlankHandler() {
 				const int mx = movingAppXpos;
 				const int my = movingAppYpos;
 				glPolyFmt(POLY_ALPHA(31) | POLY_CULL_NONE | POLY_ID(1));
-				glBoxFilled(mx + 4, my + 5, mx + 43, my + 44, RGB15(20, 20, 21));
+				glBoxFilled(mx + tilePad + 2, my + tilePad + 3, mx + L.tileSize + 2, my + L.tileSize + 3, RGB15(20, 20, 21));
 				if (movingAppIsDir) {
-					glSprite(mx, my, GL_FLIP_NONE, tex().folderImage());
+					drawTileBox(mx + tilePad, my + tilePad, tex().folderImage());
 					if (customIcon[MOVING_APP_SLOT])
-						drawIcon(mx + 6, my + 6, -1);
+						drawIconScaled(mx + tilePad + L.iconOff, my + tilePad + L.iconOff, -1, L.iconSize);
 				} else {
-					glSprite(mx, my, GL_FLIP_NONE, tex().boxfullImage());
+					drawTileBox(mx + tilePad, my + tilePad, tex().boxfullImage());
 					if (bnrSysSettings[MOVING_APP_SLOT]) {
-						glSpriteScale(mx + 6, my + 6, inttof32(1) / 2, GL_FLIP_NONE, &tex().settingsImage()[1]);
+						glSpriteScale(mx + tilePad + L.iconOff, my + tilePad + L.iconOff, (L.iconSize * inttof32(1)) / 64, GL_FLIP_NONE, &tex().settingsImage()[1]);
 					} else {
-						drawIcon(mx + 6, my + 6, -1);
+						drawIconScaled(mx + tilePad + L.iconOff, my + tilePad + L.iconOff, -1, L.iconSize);
 					}
 				}
 				glPolyFmt(POLY_ALPHA(31) | POLY_CULL_NONE | POLY_ID(0));
@@ -1796,10 +1951,10 @@ void vBlankHandler() {
 			// Folder-open zoom animation
 			if (folderOpenAnimActive && tex().folderImage()) {
 				const int frame = std::clamp(folderOpenAnimFrame, 0, 11);
-				const s32 scale = inttof32(1) + (frame + 1) * inttof32(1) / 12;
-				const int sz = (44 * (frame + 13)) / 12;
-				const int cx = folderOpenAnimX + 22;
-				const int cy = folderOpenAnimY + 22;
+				const s32 scale = (L.tileSize * inttof32(1)) / 40 + (frame + 1) * inttof32(1) / 12;
+				const int sz = ((L.tileSize + 4) * (frame + 13)) / 12;
+				const int cx = folderOpenAnimX + (L.tileSize + 4) / 2;
+				const int cy = folderOpenAnimY + (L.tileSize + 4) / 2;
 				glPolyFmt(POLY_ALPHA(31) | POLY_CULL_NONE | POLY_ID(2));
 				glSpriteScale(cx - sz / 2, cy - sz / 2, scale, GL_FLIP_NONE, tex().folderImage());
 				glPolyFmt(POLY_ALPHA(31) | POLY_CULL_NONE | POLY_ID(0));
@@ -1807,14 +1962,15 @@ void vBlankHandler() {
 
 			const bool emptySlot = CURPOS >= spawnedtitleboxes;
 			const bool manualDisabled = emptySlot || isDirectory[CURPOS] || ms().kioskMode || !isValid[CURPOS] || isTwlm[CURPOS];
-			if (manualDisabled && dbox_Ypos == -192) {
+			if (manualDisabled) {
 				// Authentic 3DS HOME Menu: hide the divider and "Manual" button,
-				// expanding "Open" to full width (0..255) with matching satin gradient.
+				// expanding "Open" to full width (0..255) with matching satin gradient
+				// (stay drawn & dimmed behind SELECT menu so the old divider never leaks).
 				glPolyFmt(POLY_ALPHA(31) | POLY_CULL_NONE | POLY_ID(0));
-				glBoxFilled(0, 168, 255, 168, RGB15(31, 31, 31));
-				glBoxFilled(0, 169, 255, 178, RGB15(30, 30, 31));
-				glBoxFilled(0, 179, 255, 179, RGB15(30, 30, 30));
-				glBoxFilled(0, 180, 255, 191, RGB15(29, 29, 30));
+				glBoxFilled(0, 168, 255, 168, dimCol(RGB15(31, 31, 31)));
+				glBoxFilled(0, 169, 255, 178, dimCol(RGB15(30, 30, 31)));
+				glBoxFilled(0, 179, 255, 179, dimCol(RGB15(30, 30, 30)));
+				glBoxFilled(0, 180, 255, 191, dimCol(RGB15(29, 29, 30)));
 
 				// Exact 30x14 antialiased "Open" glyph mask extracted from bottom.png
 				static const u64 kOpenLabel3DS[14] = {
@@ -1848,33 +2004,35 @@ void vBlankHandler() {
 						while (rxEnd + 1 < 30 && (int)((bits >> ((rxEnd + 1) * 2)) & 3) == lv) {
 							rxEnd++;
 						}
-						glBoxFilled(openX + rx, openY + ry, openX + rxEnd, openY + ry, shades[lv]);
+						glBoxFilled(openX + rx, openY + ry, openX + rxEnd, openY + ry, dimCol(shades[lv]));
 						rx = rxEnd + 1;
 					}
 				}
+				if (!invertedColors) {
+					glColor(RGB15(dimBri, dimBri, dimBri));
+				}
 			}
 
-			// Pressed-state visual feedback overlays (subtle translucent sky-blue tint on bottom buttons only)
-			if (pressed3DSUI >= 1 && pressed3DSUI <= 2 && pressed3DSUITimer > 0 && dbox_Ypos == -192) {
-				glPolyFmt(POLY_ALPHA(6) | POLY_CULL_NONE | POLY_ID(1));
-				const u16 tint = RGB15(16, 23, 30);
-				if (pressed3DSUI == 1 && !manualDisabled) {
-					glBoxFilled(0, 168, 91, 191, tint); // Manual pressed
-				} else if (pressed3DSUI == 2 && !emptySlot) {
-					glBoxFilled(manualDisabled ? 0 : 93, 168, 255, 191, tint); // Open pressed (full width when no Manual)
+			// Pressed-state visual feedback overlays (bottom buttons + top-right zoom halves)
+			if (dbox_Ypos == -192) {
+				if (pressed3DSUI >= 1 && pressed3DSUI <= 2 && pressed3DSUITimer > 0) {
+					glPolyFmt(POLY_ALPHA(6) | POLY_CULL_NONE | POLY_ID(1));
+					const u16 tint = RGB15(16, 23, 30);
+					if (pressed3DSUI == 1 && !manualDisabled) {
+						glBoxFilled(0, 168, 91, 191, tint); // Manual pressed
+					} else if (pressed3DSUI == 2 && !emptySlot) {
+						glBoxFilled(manualDisabled ? 0 : 93, 168, 255, 191, tint); // Open pressed (full width when no Manual)
+					}
+					glPolyFmt(POLY_ALPHA(31) | POLY_CULL_NONE | POLY_ID(0));
 				}
-				glPolyFmt(POLY_ALPHA(31) | POLY_CULL_NONE | POLY_ID(0));
-			}
-
-			// Curved left/right side page scroll tabs (hidden behind popup dialog, subtle 1px press shift)
-			if (tex().arrowTabImage() && dbox_Ypos == -192) {
-				const int leftShift = (pressed3DSUI == 3 && pressed3DSUITimer > 0) ? -1 : 0;
-				const int rightShift = (pressed3DSUI == 4 && pressed3DSUITimer > 0) ? 1 : 0;
-				if (scrollCol > 0 || PAGENUM > 0) {
-					glSprite(leftShift, 63, GL_FLIP_H, tex().arrowTabImage());
-				}
-				if (scrollCol < grid3DSMaxScrollCol(last_used_box) || file_count > (PAGENUM + 1) * 40) {
-					glSprite(SCREEN_WIDTH - 32 + rightShift, 63, GL_FLIP_NONE, tex().arrowTabImage());
+				// Subtle pressed highlight only on the tapped half of the top-right 3DS Zoom pill (x=213..255).
+				// Never paint an opaque dim box over the icons so both icons stay crisp at every zoom level.
+				if ((pressed3DSUI == 6 || pressed3DSUI == 7) && pressed3DSUITimer > 0) {
+					glPolyFmt(POLY_ALPHA(5) | POLY_CULL_NONE | POLY_ID(1));
+					const u16 tint = RGB15(16, 23, 30);
+					if (pressed3DSUI == 6) glBoxFilled(214, 2, 232, 18, tint);
+					else glBoxFilled(235, 2, 254, 18, tint);
+					glPolyFmt(POLY_ALPHA(31) | POLY_CULL_NONE | POLY_ID(0));
 				}
 			}
 		} else {
@@ -1924,7 +2082,7 @@ void vBlankHandler() {
 					spawnedboxXpos = 96 + 38 + pos * titleboxXspacing;
 					iconXpos = 112 + 38 + pos * titleboxXspacing;
 
-					if (i >= movingApp - (PAGENUM * 40))
+					if (i >= movingApp - (PAGENUM * (ms().is3DSEnhanced() ? MAX_PAGE_ITEMS : 40)))
 						i++;
 
 					// The gap left by the moving app shifts content one slot right,
@@ -2089,13 +2247,57 @@ void vBlankHandler() {
 			// Draw dots after selecting a game/app
 			dots().drawAuto();
 		}
-		if (showSTARTborder && displayGameIcons && (ms().theme < 4 || ms().is3DSEnhanced()) && !folderOpenAnimActive) {
+		if (showSTARTborder && displayGameIcons && (ms().theme < 4 || ms().is3DSEnhanced()) && !folderOpenAnimActive && !zoomModeSwapping) {
 			if (ms().is3DSEnhanced()) {
+				const Grid3DSLayout &L = grid3DSLayout();
 				const int frame = startBorderZoomAnimSeq[startBorderZoomAnimNum] & (tc().startBorderSpriteH() - 1);
-				// Smoothly gliding sculpted mint cursor collar aligned around 3D keycap tile
-				if (cursor3DSDrawX + 42 > 2 && cursor3DSDrawX - 3 < 254) {
-					glSprite(cursor3DSDrawX + 20 - 32, cursor3DSDrawY - 5, GL_FLIP_NONE, &tex().startbrdImage()[frame]);
-					glSprite(cursor3DSDrawX + 20, cursor3DSDrawY - 5, GL_FLIP_H, &tex().startbrdImage()[frame]);
+				if (zoomAnimActive) {
+					const int zE = kZoomEase[std::clamp(zoomAnimFrame, 0, ZOOM_ANIM_FRAMES)];
+					const Grid3DSLayout &FL = zoomAnimFromL;
+					const int curTS = FL.tileSize + (((L.tileSize - FL.tileSize) * zE) >> 8);
+					const int oldX = FL.originX + (CURPOS / FL.rows) * FL.pitchX - zoomAnimFromScrollPx;
+					const int oldY = FL.originY + (CURPOS % FL.rows) * FL.pitchY;
+					const int newX = L.originX + (CURPOS / L.rows) * L.pitchX - grid3DSScrollPx[ms().secondaryDevice];
+					const int newY = L.originY + (CURPOS % L.rows) * L.pitchY;
+					const int cx = oldX + (((newX - oldX) * zE) >> 8);
+					const int cy = oldY + (((newY - oldY) * zE) >> 8);
+					const s32 curScale = (curTS * inttof32(1)) / 40;
+					const int halfW = (int)(((s64)32 * curScale) >> 12);
+					const int midX = cx + curTS / 2;
+					const int offY = (2 * curTS) / 40 + (curTS + 20) / 40;
+					if (cx + curTS + 2 > 2 && cx - 3 < 254) {
+						glSpriteScale(midX - halfW, cy - offY, curScale, GL_FLIP_NONE, &tex().startbrdImage()[frame]);
+						glSpriteScale(midX, cy - offY, curScale, GL_FLIP_H, &tex().startbrdImage()[frame]);
+					}
+				} else if (L.rows == 3) {
+					// Exact sculpted mint cursor collar aligned around 5x3 40x40 tile
+					if (cursor3DSDrawX + 42 > 2 && cursor3DSDrawX - 3 < 254) {
+						glSprite(cursor3DSDrawX + 20 - 32, cursor3DSDrawY - 5, GL_FLIP_NONE, &tex().startbrdImage()[frame]);
+						glSprite(cursor3DSDrawX + 20, cursor3DSDrawY - 5, GL_FLIP_H, &tex().startbrdImage()[frame]);
+					}
+				} else {
+					// Reuse the exact sculpted rounded 3DS mint collar sprite scaled to match the tile size
+					const s32 curScale = (L.tileSize * inttof32(1)) / 40;
+					const int halfW = (int)(((s64)32 * curScale) >> 12);
+					const int midX = cursor3DSDrawX + L.tileSize / 2;
+					const int offY = (2 * L.tileSize) / 40 + (L.tileSize + 20) / 40;
+					if (cursor3DSDrawX + L.tileSize + 2 > 2 && cursor3DSDrawX - 3 < 254) {
+						glSpriteScale(midX - halfW, cursor3DSDrawY - offY, curScale, GL_FLIP_NONE, &tex().startbrdImage()[frame]);
+						glSpriteScale(midX, cursor3DSDrawY - offY, curScale, GL_FLIP_H, &tex().startbrdImage()[frame]);
+					}
+				}
+
+				// Curved left/right side page scroll tabs drawn above the mint cursor (like real 3DS HOME Menu)
+				if (tex().arrowTabImage() && dbox_Ypos == -192) {
+					const int scrollCol = grid3DSScrollCol[ms().secondaryDevice];
+					const int leftShift = (pressed3DSUI == 3 && pressed3DSUITimer > 0) ? -1 : 0;
+					const int rightShift = (pressed3DSUI == 4 && pressed3DSUITimer > 0) ? 1 : 0;
+					if (scrollCol > 0 || PAGENUM > 0) {
+						glSprite(leftShift, 63, GL_FLIP_H, tex().arrowTabImage());
+					}
+					if (scrollCol < grid3DSMaxScrollCol(last_used_box) || file_count > (PAGENUM + 1) * MAX_PAGE_ITEMS) {
+						glSprite(SCREEN_WIDTH - 32 + rightShift, 63, GL_FLIP_NONE, tex().arrowTabImage());
+					}
 				}
 			} else {
 				glSprite(96, tc().startBorderRenderY(), GL_FLIP_NONE,

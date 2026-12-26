@@ -38,12 +38,32 @@ void resumeRotatingCubesVideo();
 void graphicsInit();
 extern u16* colorTable;
 
-// 3DS 5x3 grid horizontal scroll column & smooth easing state (per device: 0=SD, 1=Flashcard)
+// 3DS 1..4-row zoomable grid layout & horizontal scroll state (per device: 0=SD, 1=Flashcard)
+struct Grid3DSLayout {
+	int rows;
+	int cols;
+	int pitchX;
+	int pitchY;
+	int originX;
+	int originY;
+	int tileSize;
+	int iconSize;
+	int iconOff;
+};
+extern int grid3DSRows; // 1..4 (default 3 = authentic 5x3)
+const Grid3DSLayout &grid3DSLayout();
+extern bool zoomAnimActive;
+extern bool zoomModeSwapping;
+extern int zoomAnimFrame;
+extern Grid3DSLayout zoomAnimFromL;
+extern int zoomAnimFromScrollCol;
+extern int zoomAnimFromScrollPx;
 extern int grid3DSScrollCol[2];
 extern int grid3DSScrollPx[2];
+extern volatile int pendingScrollCol3DS;
 extern bool grid3DSScrollDrag;
 extern bool cursor3DSSnap;
-extern int pressed3DSUI;      // 0=none, 1=Manual, 2=Open, 3=LeftArrow, 4=RightArrow, 5=Tile
+extern int pressed3DSUI;      // 0=none, 1=Manual, 2=Open, 3=LeftArrow, 4=RightArrow, 5=Tile, 6=ZoomIn, 7=ZoomOut
 extern int pressed3DSUITimer; // frames remaining
 extern bool folderOpenAnimActive;
 extern int folderOpenAnimFrame;

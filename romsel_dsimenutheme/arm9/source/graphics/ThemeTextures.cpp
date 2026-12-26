@@ -93,7 +93,7 @@ static int _topGuiDirtyBeforeY1 = 0;
 bool boxArtColorDeband = false;
 
 static u8* boxArtCache = NULL;	// Size: 0x1B8000
-static bool boxArtFound[40] = {false};
+static bool boxArtFound[MAX_PAGE_ITEMS] = {false};
 uint boxArtWidth = 0, boxArtHeight = 0;
 
 ThemeTextures::ThemeTextures()
@@ -1246,16 +1246,19 @@ bool ThemeTextures::drawBoxArt(const char *filename, bool inMem) {
 	logPrint("filename: ");
 	logPrint(filename);
 
-	if (inMem ? !boxArtFound[CURPOS] : access(filename, F_OK) != 0) {
+	// Keep RAM box-art cache strictly within the fixed 0x1B8000 (40-slot) window
+	// so slots 40..59 in 3DS Enhanced never touch rotatingCubesLocation (0x0D700000).
+	const bool useMem = inMem && (CURPOS >= 0 && CURPOS < 40);
+	if (useMem ? !boxArtFound[CURPOS] : access(filename, F_OK) != 0) {
 		logPrint(" not found\n");
 		return false;
 	}
 	logPrint("\n");
 
 	if (extension(filename, {".bmp"})) {
-		return drawBoxArtBmp(filename, inMem);
+		return drawBoxArtBmp(filename, useMem);
 	}
-	return drawBoxArtPng(filename, inMem);
+	return drawBoxArtPng(filename, useMem);
 }
 
 bool ThemeTextures::drawBoxArtBmp(const char *filename, bool inMem) {
@@ -1475,7 +1478,11 @@ bool ThemeTextures::drawBoxArtBmp(const char *filename, bool inMem) {
 			}
 		}
 	}
-	commitBgSubModify();
+	if (ms().is3DSEnhanced()) {
+		startBoxArtFade3DS((int)imageXpos, (int)imageYpos, (int)boxArtWidth, (int)boxArtHeight);
+	} else {
+		commitBgSubModify();
+	}
 
 	if (image) delete[] image;
 	if (image16) delete[] image16;
@@ -1597,7 +1604,11 @@ bool ThemeTextures::drawBoxArtPng(const char *filename, bool inMem) {
 			}
 		}
 	}
-	commitBgSubModify();
+	if (ms().is3DSEnhanced()) {
+		startBoxArtFade3DS((int)imageXpos, (int)imageYpos, (int)boxArtWidth, (int)boxArtHeight);
+	} else {
+		commitBgSubModify();
+	}
 
 	delete[] bmpImageBuffer;
 	if (boxArtColorDeband) {
@@ -1613,6 +1624,14 @@ bool ThemeTextures::drawBoxArtPng(const char *filename, bool inMem) {
 void ThemeTextures::drawGamePreviewCard(int pos, bool isDir, bool isBack, const char *titleUtf8) {
 	extern bool getIconPixelsForPreview(int pos, const u8 **outTiles, const u16 **outPal);
 	extern uint boxArtWidth, boxArtHeight;
+
+	if (ms().is3DSTheme() && rocketVideo_topVisible) {
+		rocketVideo_topVisible = false;
+		if (rotatingCubesLoaded) {
+			while (dmaBusy(1)); // Wait for frame to finish rendering
+			drawOverRotatingCubes(); // Clear top screen cubes for 3DS theme
+		}
+	}
 
 	// Erase any previous boxart/card+pill cleanly first
 	if (boxArtWidth != 0 && boxArtHeight != 0) {
@@ -1664,7 +1683,7 @@ void ThemeTextures::drawGamePreviewCard(int pos, bool isDir, bool isBack, const 
 		for (int x = cardX; x < cardX + cardW; x++) {
 			if (insideRRect(x, y, cardX, cardY, cardX + cardW - 1, cardY + cardH - 1, r)) {
 				if (insideRRect(x, y, cardX + 2, cardY + 2, cardX + cardW - 3, cardY + cardH - 3, r - 2)) {
-					putPx(x, y, (y > cardY + cardH - 14) ? colInner : colWhite);
+					putPx(x, y, (y > cardY + cardH - 7) ? colInner : colWhite);
 				} else {
 					putPx(x, y, colBorder);
 				}
@@ -1717,31 +1736,42 @@ void ThemeTextures::drawGamePreviewCard(int pos, bool isDir, bool isBack, const 
 		}
 		drawThickLine(cx + 5, cy + 15, cx - 16, cy + 15, 5, colWhite);
 	} else if (isDir) {
-		// Draw crisp pastel sky-blue 3DS folder icon centered in the card
-		const u16 fDark  = RGB15(10, 21, 27);
-		const u16 fMid   = RGB15(14, 24, 29);
-		const u16 fLight = RGB15(21, 28, 31);
-		const u16 fHi    = RGB15(27, 30, 31);
-		const int fx0 = cardX + 20, fx1 = cardX + cardW - 21;
-		const int fy0 = cardY + 32, fy1 = cardY + cardH - 22;
-		for (int y = cardY + 23; y <= fy0 + 6; y++) {
-			for (int x = fx0; x <= fx0 + 28; x++) {
-				if (insideRRect(x, y, fx0, cardY + 23, fx0 + 28, fy0 + 12, 5)) {
-					putPx(x, y, fDark);
+		// Exact 3DS folder silhouette + 6-stop sky-blue gradient matching grf/folder.grf
+		const u16 fOutline = RGB15(9, 19, 25);
+		const u16 fBot     = RGB15(11, 22, 28);
+		const u16 fMidLo   = RGB15(14, 24, 29);
+		const u16 fMidHi   = RGB15(16, 25, 30);
+		const u16 fLight   = RGB15(20, 27, 31);
+		const u16 fHi      = RGB15(27, 30, 31);
+		const int fx0 = cardX + 16, fx1 = cardX + cardW - 17; // wider, fuller like folder.grf
+		const int fy0 = cardY + 30, fy1 = cardY + cardH - 19;
+		const int fh  = fy1 - fy0;
+		const int tabTop = cardY + 20;
+		const int tabRight = fx0 + 30;
+		// Top folder tab (outline + soft blue fill)
+		for (int y = tabTop; y <= fy0 + 6; y++) {
+			for (int x = fx0; x <= tabRight; x++) {
+				if (insideRRect(x, y, fx0, tabTop, tabRight, fy0 + 12, 6)) {
+					const bool isEdge = !insideRRect(x, y, fx0 + 2, tabTop + 2, tabRight - 2, fy0 + 10, 4);
+					putPx(x, y, isEdge ? fOutline : fMidLo);
 				}
 			}
 		}
+		// Main folder body with smooth stepped vertical gradient matching folder.grf
 		for (int y = fy0; y <= fy1; y++) {
+			const int rel = y - fy0;
+			u16 fill = fMidLo;
+			if (rel <= 5) fill = fHi;
+			else if (rel <= fh / 3) fill = fLight;
+			else if (rel <= (fh * 3) / 5) fill = fMidHi;
+			else if (rel <= (fh * 4) / 5) fill = fMidLo;
+			else fill = fBot;
 			for (int x = fx0; x <= fx1; x++) {
-				if (insideRRect(x, y, fx0, fy0, fx1, fy1, 7)) {
-					if (!insideRRect(x, y, fx0 + 2, fy0 + 2, fx1 - 2, fy1 - 2, 5)) {
-						putPx(x, y, fDark);
-					} else if (y <= fy0 + 5) {
-						putPx(x, y, fHi);
-					} else if (y <= fy0 + 20) {
-						putPx(x, y, fLight);
+				if (insideRRect(x, y, fx0, fy0, fx1, fy1, 8)) {
+					if (!insideRRect(x, y, fx0 + 2, fy0 + 2, fx1 - 2, fy1 - 2, 6)) {
+						putPx(x, y, fOutline);
 					} else {
-						putPx(x, y, fMid);
+						putPx(x, y, fill);
 					}
 				}
 			}
@@ -1836,16 +1866,114 @@ void ThemeTextures::drawGamePreviewCard(int pos, bool isDir, bool isBack, const 
 		}
 	}
 
-	commitBgSubModify();
-
 	// Exact clear bounds covering BOTH card (74..182, 24..133) AND title pill (20..236, 139..164)
 	// Never touches top clock/username (y=0..20) or bottom shoulders (y=172..191)!
 	boxArtWidth = 224;
 	boxArtHeight = 148;
+	startBoxArtFade3DS((SCREEN_WIDTH - 224) / 2, (SCREEN_HEIGHT - 148) / 2, 224, 148);
+}
+
+// Smooth 3DS Enhanced top-screen box art / preview card fade-in (zero extra heap,
+// blends _topBorderBuffer -> _bgSubBuffer only inside the drawn card/boxart rect).
+static constexpr int BOXART_FADE_STEPS = 8;
+static const u8 kBoxArtFadeAlpha[BOXART_FADE_STEPS] = {6, 11, 16, 20, 24, 27, 30, 32};
+static bool boxArtFadeActive = false;
+static int boxArtFadeStep = 0;
+static int boxArtFadeX = 0;
+static int boxArtFadeY = 0;
+static int boxArtFadeW = 0;
+static int boxArtFadeH = 0;
+
+void ThemeTextures::cancelBoxArtFade3DS() {
+	boxArtFadeActive = false;
+	boxArtFadeStep = 0;
+}
+
+void ThemeTextures::startBoxArtFade3DS(int x, int y, int w, int h) {
+	if (ms().macroMode || w <= 0 || h <= 0) {
+		commitBgSubModify();
+		return;
+	}
+	if (x < 0) { w += x; x = 0; }
+	if (y < 0) { h += y; y = 0; }
+	if (x + w > SCREEN_WIDTH) w = SCREEN_WIDTH - x;
+	if (y + h > SCREEN_HEIGHT) h = SCREEN_HEIGHT - y;
+	if (w <= 0 || h <= 0) {
+		commitBgSubModify();
+		return;
+	}
+	boxArtFadeX = x;
+	boxArtFadeY = y;
+	boxArtFadeW = w;
+	boxArtFadeH = h;
+	boxArtFadeStep = 0;
+	boxArtFadeActive = true;
+	flushTopGui();
+	tickBoxArtFade3DS();
+}
+
+void ThemeTextures::tickBoxArtFade3DS() {
+	if (!boxArtFadeActive || ms().macroMode)
+		return;
+
+	const u32 a = kBoxArtFadeAlpha[boxArtFadeStep];
+	const u32 invA = 32 - a;
+
+	u16 *dst0 = boxArtColorDeband ? _frameBufferBot[0] : (u16*)BG_GFX_SUB;
+	u16 *dst1 = boxArtColorDeband ? _frameBufferBot[1] : nullptr;
+
+	// Final step copies exact pixels from _bgSubBuffer with zero rounding error.
+	if (a >= 32) {
+		for (int row = 0; row < boxArtFadeH; row++) {
+			const int off = (boxArtFadeY + row) * SCREEN_WIDTH + boxArtFadeX;
+			tonccpy(dst0 + off, _bgSubBuffer + off, sizeof(u16) * boxArtFadeW);
+			if (dst1) {
+				tonccpy(dst1 + off, _bgSubBuffer2 + off, sizeof(u16) * boxArtFadeW);
+			}
+		}
+		boxArtFadeActive = false;
+		boxArtFadeStep = 0;
+		return;
+	}
+
+	u16 rowBuf[SCREEN_WIDTH];
+	for (int row = 0; row < boxArtFadeH; row++) {
+		const int off = (boxArtFadeY + row) * SCREEN_WIDTH + boxArtFadeX;
+		const u16 *bg = _topBorderBuffer + off;
+		const u16 *fg = _bgSubBuffer + off;
+		for (int col = 0; col < boxArtFadeW; col++) {
+			const u32 s = fg[col];
+			const u32 d = bg[col];
+			const u32 rb = (((s & 0x7C1F) * a + (d & 0x7C1F) * invA) >> 5) & 0x7C1F;
+			const u32 g  = (((s & 0x03E0) * a + (d & 0x03E0) * invA) >> 5) & 0x03E0;
+			rowBuf[col] = (u16)(rb | g | BIT(15));
+		}
+		tonccpy(dst0 + off, rowBuf, sizeof(u16) * boxArtFadeW);
+
+		if (dst1) {
+			const u16 *bg2 = _topBorderBuffer2 + off;
+			const u16 *fg2 = _bgSubBuffer2 + off;
+			for (int col = 0; col < boxArtFadeW; col++) {
+				const u32 s = fg2[col];
+				const u32 d = bg2[col];
+				const u32 rb = (((s & 0x7C1F) * a + (d & 0x7C1F) * invA) >> 5) & 0x7C1F;
+				const u32 g  = (((s & 0x03E0) * a + (d & 0x03E0) * invA) >> 5) & 0x03E0;
+				rowBuf[col] = (u16)(rb | g | BIT(15));
+			}
+			tonccpy(dst1 + off, rowBuf, sizeof(u16) * boxArtFadeW);
+		}
+	}
+
+	boxArtFadeStep++;
+	if (boxArtFadeStep >= BOXART_FADE_STEPS) {
+		boxArtFadeActive = false;
+		boxArtFadeStep = 0;
+	}
 }
 
 // Redraw background over the boxart bounds
 void ThemeTextures::drawOverBoxArt(uint photoWidth, uint photoHeight) {
+	cancelBoxArtFade3DS();
 	if (boxArtWidth == 0 || boxArtHeight == 0) return;
 	uint boxArtX = (SCREEN_WIDTH - boxArtWidth) / 2;
 	uint boxArtY = (SCREEN_HEIGHT - boxArtHeight) / 2;
