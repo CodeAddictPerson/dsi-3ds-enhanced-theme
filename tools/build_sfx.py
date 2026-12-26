@@ -158,7 +158,7 @@ def main():
             wavs.append(out_wav)
             print(f"[{idx:02d}] {os.path.basename(src_path):34s} -> {len(data):5d} samples ({len(data)/args.rate:.2f}s)")
 
-        cmd = [MMUTIL] + wavs + [f"-o{args.out}"]
+        cmd = [MMUTIL, "-d"] + wavs + [f"-o{args.out}"]
         subprocess.run(cmd, check=True)
 
     sz = os.path.getsize(args.out)
