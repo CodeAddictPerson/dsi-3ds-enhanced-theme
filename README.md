@@ -37,7 +37,7 @@ An unofficial **TWiLight Menu++** mod adding a standalone **`3DS Enhanced`** the
    - `SD:/_nds/TWiLightMenu/mainmenu.srldr`
    - `SD:/_nds/TWiLightMenu/manual.srldr`
    - `SD:/_nds/TWiLightMenu/imageview.srldr`
-4. Safely eject your SD card, boot **TWiLight Menu++** on your DSi / DSi XL, and switch the theme:
+4. Put the SD card back into your DSi / DSi XL, boot **TWiLight Menu++**, and switch the theme:
    - **Settings** → **GUI settings** → **User Interface** → **`3DS Enhanced`**
    - *(Alternative: set `THEME = 7` inside `SD:/_nds/TWiLightMenu/settings.ini`)*
 5. *(Optional — Virtual Console users)* If you see a *Virtual Console add-on out of date* message, update the `extras/config.*.ini` files from the matching TWiLight Menu++ `Virtual Console (DSi or Flashcard)` add-on folder so GB/GBC/NES/SNES/etc. ROMs keep showing up.
