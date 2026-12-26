@@ -1445,11 +1445,20 @@ void vBlankHandler() {
 			? (L.rows >= 4 ? (GRID3DS_VISIBLE - 1) : (winStart + L.cols * L.rows - 1))
 			: (CURPOS + ICON_GRID_MAX_OFFSET);
 		const int pageItems = ms().is3DSEnhanced() ? MAX_PAGE_ITEMS : 40;
-		for (int i = 0; i < ((movingApp != -1) ? PAGE_ARRAY_SIZE : pageItems); i++) {
-			if (i >= pageItems && i != MOVING_APP_SLOT)
-				continue;
-			if (bnriconisDSi[i] && playBannerSequence(i) && !updateFrame) {
-				updateFrame = (displayGameIcons && (ms().theme != TWLSettings::EThemeSaturn)) ? ((i >= winStart && i <= winEnd) || i == MOVING_APP_SLOT) : (i == CURPOS);
+		if (ms().is3DSEnhanced()) {
+			if (bnriconisDSi[CURPOS] && playBannerSequence(CURPOS) && !updateFrame) {
+				updateFrame = true;
+			}
+			if (movingApp != -1 && bnriconisDSi[MOVING_APP_SLOT] && playBannerSequence(MOVING_APP_SLOT) && !updateFrame) {
+				updateFrame = true;
+			}
+		} else {
+			for (int i = 0; i < ((movingApp != -1) ? PAGE_ARRAY_SIZE : pageItems); i++) {
+				if (i >= pageItems && i != MOVING_APP_SLOT)
+					continue;
+				if (bnriconisDSi[i] && playBannerSequence(i) && !updateFrame) {
+					updateFrame = (displayGameIcons && (ms().theme != TWLSettings::EThemeSaturn)) ? ((i >= winStart && i <= winEnd) || i == MOVING_APP_SLOT) : (i == CURPOS);
+				}
 			}
 		}
 	}
@@ -1693,7 +1702,7 @@ void vBlankHandler() {
 			const int scrollCol = grid3DSScrollCol[dev];
 			const int scrollPx = grid3DSScrollPx[dev];
 			const int firstIdx = scrollCol * L.rows;
-			const bool direct40 = (L.rows >= 4);
+			const bool direct40 = true;
 			const bool zAnim = zoomAnimActive;
 			const int zE = zAnim ? kZoomEase[std::clamp(zoomAnimFrame, 0, ZOOM_ANIM_FRAMES)] : 256;
 			const Grid3DSLayout &FL = zoomAnimFromL;
@@ -1826,11 +1835,8 @@ void vBlankHandler() {
 				glColor(RGB15(dimBri, dimBri, dimBri));
 			}
 
-			const int colStart = direct40 ? 0 : -1;
-			const int colEnd = direct40 ? (L.cols - 1) : L.cols;
-			// Allow 4-row scrolling to peek cleanly on both edges when more columns exist.
-			const int drawColStart = (L.rows == 4) ? -1 : colStart;
-			const int drawColEnd = (L.rows == 4) ? L.cols : colEnd;
+			const int drawColStart = -1;
+			const int drawColEnd = L.cols;
 			if (zoomModeSwapping) {
 				// Keep tray, bottom Open bar, and arrows steady while VRAM banks resize for 3<->4.
 			} else if (zAnim) {

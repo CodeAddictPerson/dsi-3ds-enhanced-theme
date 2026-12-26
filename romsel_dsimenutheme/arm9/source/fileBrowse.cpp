@@ -522,36 +522,6 @@ void displayNowLoading(void) {
 // window again, which is what left the leftmost box rendering another entry's
 // icon.
 //
-// waitVBlank is for the "Now Loading" paths, which want a frame between reads so
-// the progress bar animates. The touch and drag paths must pass false, or they
-// stall the scroll by a vblank per icon.
-static void refreshGrid3DSPeekIcons(const std::vector<DirEntry> &entries, int scrollCol) {
-	if (!ms().is3DSEnhanced())
-		return;
-	const Grid3DSLayout &L = grid3DSLayout();
-	// 4/5/6-row views keep all 40 page items resident in permanent banks 0..39.
-	if (L.rows >= 4)
-		return;
-	const int leftCol = scrollCol - 1;
-	if (leftCol >= 0) {
-		for (int row = 0; row < L.rows; row++) {
-			const int pos = leftCol * L.rows + row;
-			const int idx = pos + PAGENUM * pageItems();
-			if (pos >= 0 && pos <= pageLastIdx() && idx < file_count && idx < (int)entries.size()) {
-				iconUpdatePeek(entries[idx].isDirectory, entries[idx].name.c_str(), pos, ICON_PEEK_LEFT_BANK(row));
-			}
-		}
-	}
-	const int rightCol = scrollCol + L.cols;
-	for (int row = 0; row < L.rows; row++) {
-		const int pos = rightCol * L.rows + row;
-		const int idx = pos + PAGENUM * pageItems();
-		if (pos >= 0 && pos <= pageLastIdx() && idx < file_count && idx < (int)entries.size()) {
-			iconUpdatePeek(entries[idx].isDirectory, entries[idx].name.c_str(), pos, ICON_PEEK_RIGHT_BANK(row));
-		}
-	}
-}
-
 // 5-step GPU-fenced "park-in-peek" column swap for 3DS Enhanced 1..3-row views.
 // Guarantees zero 1-frame wrong-icon flashes on real DS/DSi 3D hardware because
 // MAIN banks are NEVER overwritten while any active or latched 3D command list
@@ -717,22 +687,17 @@ static inline int calcGrid3DSScrollCol(int curPos, int lastUsedBox, int curScrol
 static void refreshGridIcons(const std::vector<DirEntry> &entries, int centre, bool waitVBlank) {
 	int first, last;
 	if (ms().is3DSEnhanced()) {
-		const Grid3DSLayout &L = grid3DSLayout();
 		cancelGrid3DSSwap();
 		grid3DSEnsureVisible(centre, last_used_box);
-		if (L.rows >= 4) {
-			first = 0;
-			last = pageLastIdx();
-		} else {
-			first = grid3DSScrollCol[ms().secondaryDevice] * L.rows;
-			last = std::min(first + L.cols * L.rows - 1, pageLastIdx());
-		}
+		// All 60 page items stay permanently loaded in unique 32x32 VRAM banks (1..4 rows).
+		first = 0;
+		last = pageLastIdx();
 	} else {
 		first = std::max(centre - ICON_GRID_MAX_OFFSET, 0);
 		last = std::min(centre + ICON_GRID_MAX_OFFSET, pageLastIdx());
 	}
 
-	const bool direct40 = (ms().is3DSEnhanced() && grid3DSRows >= 4);
+	const bool direct40 = ms().is3DSEnhanced();
 	for (int pos = first; pos <= last; pos++) {
 		const int idx = pos + PAGENUM * pageItems();
 		// idx only increases, so nothing further can be in range.
@@ -744,54 +709,24 @@ static void refreshGridIcons(const std::vector<DirEntry> &entries, int centre, b
 		else iconUpdate(entries[idx].isDirectory, entries[idx].name.c_str(), pos);
 	}
 	if (ms().is3DSEnhanced()) {
-		refreshGrid3DSPeekIcons(entries, grid3DSScrollCol[ms().secondaryDevice]);
+		setSelectedAnimIcon3DS(CURPOS);
 	}
 }
 
-// Loads only the icon banks newly exposed when the 3DS grid window moves
-// between horizontal scroll columns. Stages main + peek banks atomically so
-// execDeferredIconUpdates() commits the new scroll column only once every bank
-// for the destination window is in VRAM (zero edge flicker/glitch).
+// All 60 page items live permanently in unique 32x32 VRAM banks in 3DS Enhanced,
+// so horizontal scrolling simply updates grid3DSScrollCol with zero VRAM swaps.
 static void refreshGrid3DSWindowDelta(const std::vector<DirEntry> &entries, int oldCol, int newCol) {
+	(void)entries;
 	if (oldCol == newCol)
 		return;
-	const Grid3DSLayout &L = grid3DSLayout();
 	const int dev = ms().secondaryDevice;
 	const int maxCol = grid3DSMaxScrollCol(last_used_box);
-	newCol = std::clamp(newCol, 0, maxCol);
-	// In 4-row view, all 60 page items stay permanently loaded in VRAM.
-	if (L.rows >= 4) {
-		cancelGrid3DSSwap();
-		grid3DSScrollCol[dev] = newCol;
-		return;
-	}
-	if (!ms().is3DSEnhanced())
-		return;
-
-	// If a swap is already mid-flight, just update the queued target so we never interrupt mid-bank.
-	if (swap3DS.phase != 0) {
-		swap3DS.queuedCol = newCol;
-		swapEaseTargetCol3DS = newCol;
-		return;
-	}
-
-	const int curCol = grid3DSScrollCol[dev];
-	if (newCol == curCol)
-		return;
-
-	const int dir = (newCol > curCol) ? 1 : -1;
-	swap3DS.phase = 1;
-	swap3DS.dir = dir;
-	swap3DS.fromCol = curCol;
-	swap3DS.toCol = curCol + dir;
-	swap3DS.queuedCol = newCol;
-	swap3DS.departStaged = false;
-	swapActiveDir3DS = dir;
-	swapEaseTargetCol3DS = newCol;
-	tickGrid3DSSwap(entries);
+	cancelGrid3DSSwap();
+	grid3DSScrollCol[dev] = std::clamp(newCol, 0, maxCol);
 }
 
 static void setGrid3DSRows(int newRows, const std::vector<DirEntry> &entries) {
+	(void)entries;
 	const int maxRows = zoomBanksReady ? 4 : 3;
 	const int clamped = std::clamp(newRows, 1, maxRows);
 	if (clamped == grid3DSRows) {
@@ -803,34 +738,13 @@ static void setGrid3DSRows(int newRows, const std::vector<DirEntry> &entries) {
 	zoomAnimFromScrollCol = grid3DSScrollCol[dev];
 	zoomAnimFromScrollPx = grid3DSScrollPx[dev];
 	zoomAnimActive = false;
-	const bool prevDirect40 = (grid3DSRows >= 4);
-	const bool nextDirect40 = (clamped >= 4);
-	if (prevDirect40 != nextDirect40) {
-		setIconStagingBusy(true);
-		zoomModeSwapping = true;
-		const bool ok = setIconZoomMode(nextDirect40);
-		if (!ok) {
-			zoomModeSwapping = false;
-			setIconStagingBusy(false);
-			snd().playWrong();
-			return;
-		}
-		resetIconLoadedFlags(true, true, nextDirect40);
-		setIconStagingBusy(false);
-		zoomModeSwapping = false;
-	}
 	snd().playUiBtn();
 	grid3DSRows = clamped;
-	pendingScrollCol3DS = -1;
+	cancelGrid3DSSwap();
 	const Grid3DSLayout &L = grid3DSLayout();
 	grid3DSEnsureVisible(CURPOS, last_used_box);
 	grid3DSScrollPx[dev] = grid3DSScrollCol[dev] * L.pitchX;
 	cursor3DSSnap = true;
-	refreshGridIcons(entries, CURPOS, false);
-	// Flush newly staged icon banks (especially after 3<->4 VRAM swap) so frame 0 of the zoom morph is crisp.
-	for (int f = 0; f < 4 && hasPendingIconUpdates(); f++) {
-		swiWaitForVBlank();
-	}
 	zoomAnimFrame = 0;
 	zoomAnimActive = true;
 }
@@ -855,6 +769,7 @@ static void move3DSCursor(int newPos, const std::vector<DirEntry> &entries) {
 	if (newScroll != oldScroll) {
 		refreshGrid3DSWindowDelta(entries, oldScroll, newScroll);
 	}
+	setSelectedAnimIcon3DS(CURPOS);
 
 	waitForNeedToPlayStopSound = 1;
 	settingsChanged = true;
@@ -3701,6 +3616,7 @@ static MoveModeState beginMoveMode3DS(SwitchState scrn, const std::vector<std::v
 	clearText();
 	updateText(false);
 	movingApp = (PAGENUM * pageItems()) + CURPOS;
+	clearSelectedAnimIcon3DS();
 	movingAppIsDir = dirContents[scrn][movingApp].isDirectory;
 	getGameInfo(dirContents[scrn][movingApp].isDirectory,
 		    dirContents[scrn][movingApp].name.c_str(), -1);
@@ -3748,6 +3664,7 @@ static void endMoveMode3DS(SwitchState scrn, std::vector<std::vector<DirEntry>> 
 	}
 
 	movingApp = -1;
+	setSelectedAnimIcon3DS(CURPOS);
 	currentBg = 1;
 	showSTARTborder = true;
 	snd().playDrop();
@@ -4481,33 +4398,15 @@ std::string browseForFile(const std::vector<std::string_view> extensionList) {
 						}
 
 						if (gesture == 1) {
-							int sp = std::clamp(startScroll - dx, 0, maxScrollPx);
+							// All 60 page items live permanently in VRAM — pure 1:1 60 FPS drag!
+							const int sp = std::clamp(startScroll - dx, 0, maxScrollPx);
+							grid3DSScrollPx[dev] = sp;
 							const int maxCol = grid3DSMaxScrollCol(last_used_box);
-							// Prefetch & swap via the 5-step GPU-fenced park-in-peek state machine
-							// at the half-column midpoint (matching snap target).
 							const int newCol = std::clamp((sp + L.pitchX / 2) / L.pitchX, 0, maxCol);
-							const int oldCol = effectiveScrollCol3DS(dev);
-							if (newCol != oldCol) {
-								refreshGrid3DSWindowDelta(dirContents[scrn], oldCol, newCol);
+							if (newCol != grid3DSScrollCol[dev]) {
+								grid3DSScrollCol[dev] = newCol;
 								snd().playScroll();
 							}
-							// Keep scroll inside the safely loaded/fenced pixel range while a swap runs.
-							if (swap3DS.phase != 0) {
-								const int committed = grid3DSScrollCol[dev];
-								const int offEdge = grid3DSPeekExitOffset(L, swap3DS.dir);
-								int loPx = std::max(0, (committed - 1) * L.pitchX + 1);
-								int hiPx = std::min(maxScrollPx, (committed + 1) * L.pitchX - 1);
-								if (swapActiveDir3DS > 0) {
-									loPx = committed * L.pitchX + (committed > 0 ? offEdge : 0);
-									hiPx = std::min(maxScrollPx, committed * L.pitchX + L.pitchX - 1);
-								} else if (swapActiveDir3DS < 0) {
-									loPx = std::max(0, (committed - 1) * L.pitchX + 1);
-									hiPx = committed * L.pitchX - offEdge;
-								}
-								if (hiPx >= loPx)
-									sp = std::clamp(sp, loPx, hiPx);
-							}
-							grid3DSScrollPx[dev] = sp;
 						} else if (gesture == 2) {
 							movingAppXpos = std::clamp(touch.px - 22, -6, SCREEN_WIDTH - 38);
 							movingAppYpos = std::clamp(touch.py - 22, -6, SCREEN_HEIGHT - 38);

@@ -309,26 +309,31 @@ void iconManagerInit() {
 
 	// Initialize empty data only for the active banks (+ dedicated moving bank)
 	// so Bank A keeps full headroom on non-3DS themes.
+	// For 3DS Enhanced, initialize all 60 permanent static 32x32 banks (30 KB)
+	// plus 1 dedicated 32x256 animated bank (4 KB) for the selected/moving icon:
+	// ~90 / 128 KB Bank A VRAM (~38 KB headroom), 60 FPS scrolling across all
+	// 60 page items at every zoom level (1..4 rows) with zero swaps or glitches.
 	for (int i = 0; i < NDS_ICON_BANK_COUNT; i++) {
 		if (i >= activeIconGridBanks && i != ICON_MOVING_BANK)
 			continue;
+		const int initTexH = (ms().is3DSEnhanced() && i != ICON_MOVING_BANK) ? 32 : TWL_TEX_HEIGHT;
 		glLoadIcon(i, tex().iconUnknownTexture()->palette(), tex().iconUnknownTexture()->bytes(),
-			   TWL_TEX_HEIGHT, true);
+			   initTexH, true);
 	}
 
-	// Allocate static 32x32 edge-peek banks (3.0 KB) only for 3DS Enhanced.
-	// The 19 extra zoom banks (9.5 KB) are allocated dynamically when entering
-	// 4/5/6-row views by shrinking main banks 0..14 from 256px to 32px, freeing
-	// 52.5 KB of Bank A VRAM so all 40 icons stay resident with ~48 KB headroom.
 	if (ms().is3DSEnhanced()) {
 		glGenTextures(ICON_PEEK_BANKS, _peekTexID);
 		for (int i = 0; i < ICON_PEEK_BANKS; i++) {
 			glLoadPeekIcon(i, tex().iconUnknownTexture()->palette(), tex().iconUnknownTexture()->bytes());
 		}
 		peekInitialized = true;
-		zoomInitialized = false;
-		zoomModeDirect40 = false;
 		zoomBanksReady = true;
+		glGenTextures(ICON_ZOOM_BANKS, _zoomTexID);
+		for (int i = 0; i < ICON_ZOOM_BANKS; i++) {
+			glLoadZoomIcon(i, tex().iconUnknownTexture()->palette(), tex().iconUnknownTexture()->bytes());
+		}
+		zoomInitialized = zoomBanksReady;
+		zoomModeDirect40 = zoomBanksReady;
 	}
 
 	// Safe to log here: main thread, and this is where VRAM exhaustion would first

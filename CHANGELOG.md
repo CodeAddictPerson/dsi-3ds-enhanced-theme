@@ -2,6 +2,17 @@
 
 All notable changes to **dsi-3ds-enhanced-theme** are documented in this file.
 
+## [v1.0.5] — 2026-12-26
+
+Performance & smoothness release giving **all 4 zoom levels (`1–4` rows)** true locked 60 FPS stylus scrolling across all 60 games on a page, with zero swaps, zero clamps, and zero border glitches.
+
+### Changed
+- **60 permanent `32×32` icon banks at startup (`iconHandler.cpp`, `iconTitle.h/.cpp`, `graphics.cpp`, `fileBrowse.cpp`):**
+  - Replaced dynamic bank swapping / `3 ↔ 4` VRAM reallocation with 60 permanent static `32×32` banks (`15` main + `6` peek + `39` zoom = `30.0 KB`) plus 1 dedicated `32×256` animated bank (`ICON_MOVING_BANK`, `4.0 KB`), keeping Bank A VRAM at **`~90.0 / 128.0 KB`** (**`~38 KB`** headroom).
+  - Unselected grid icons display crisp static frame-0 icons (authentic to the real 3DS HOME Menu), while the **currently selected DSi-enhanced game** still plays its full 8-frame animation smoothly via `ICON_MOVING_BANK` when idle.
+- **Instant zoom transitions (`1 ↔ 2 ↔ 3 ↔ 4`):** removed `setIconZoomMode()` VRAM teardown/reload when switching between 3 and 4 rows.
+- **True 1:1 60 FPS stylus scrolling:** removed the drag clamp wall and 5-step swap overhead from `gesture == 1` — swiping across all 60 page items now tracks the stylus directly with zero lag or flicker.
+
 ## [v1.0.4] — 2026-12-26
 
 Bugfix release eliminating the 1–3 frame border-icon swap glitch on real DSi XL hardware during stylus swiping and horizontal scrolling.

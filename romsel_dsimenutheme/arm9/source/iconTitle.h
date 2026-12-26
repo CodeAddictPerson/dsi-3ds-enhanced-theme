@@ -34,6 +34,8 @@ void drawIconScaled(int Xpos, int Ypos, int num, int sizePx);
 void drawIconPeek(int Xpos, int Ypos, int listPos, int peekIdx);
 void drawIconPeekScaled(int Xpos, int Ypos, int listPos, int peekIdx, int sizePx);
 void drawIconDirectScaled(int Xpos, int Ypos, int listPos, int sizePx);
+void setSelectedAnimIcon3DS(int listPos);
+void clearSelectedAnimIcon3DS();
 bool getIconPixelsForPreview(int pos, const u8 **outTiles, const u16 **outPal);
 void execDeferredIconUpdates();
 bool hasPendingIconUpdates();

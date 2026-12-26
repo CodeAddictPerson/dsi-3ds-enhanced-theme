@@ -114,6 +114,15 @@ static bool zoomBankLoaded[ICON_ZOOM_BANKS] = {false};
 // commit together on vblank without half-updated edge columns.
 static volatile bool iconStagingBusy = false;
 static int atomicSwapWaitFrames = 0;
+// Dedicated animated DSi icon state for the currently selected tile in 3DS Enhanced
+// (reuses ICON_MOVING_BANK while movingApp == -1, zero extra VRAM).
+static int selectedAnimPos3DS = -1;
+static volatile bool selectedAnimReady3DS = false;
+
+void clearSelectedAnimIcon3DS() {
+	selectedAnimPos3DS = -1;
+	selectedAnimReady3DS = false;
+}
 
 bool hasPendingIconUpdates() {
 	for (int i = 0; i < NDS_ICON_BANK_COUNT; i++) {
@@ -207,9 +216,12 @@ void execDeferredIconUpdates() {
 		if (!vramSafeToUnmap())
 			return;
 		pendingValid[i] = false;
-		const int texH = (ms().is3DSEnhanced() && grid3DSRows >= 4) ? 32 : (pendingTwl[i] ? TWL_TEX_HEIGHT : 32);
+		const int texH = (ms().is3DSEnhanced() && i != ICON_MOVING_BANK) ? 32 : (pendingTwl[i] ? TWL_TEX_HEIGHT : 32);
 		glLoadIcon(i, pendingPalette[i], pendingTiles[i], texH);
 		bankLoaded[i] = true;
+		if (i == ICON_MOVING_BANK && selectedAnimPos3DS >= 0 && movingApp == -1) {
+			selectedAnimReady3DS = true;
+		}
 	}
 	for (int i = 0; i < ICON_PEEK_BANKS; i++) {
 		if (!peekPendingValid[i])
@@ -337,6 +349,28 @@ void loadIcon(u8 *tilesSrc, u16 *palSrc, int num, bool twl) {
 	stageConverted(num, palSrc, convertScratch, twl ? TWL_TEX_HEIGHT : 32);
 }
 
+void setSelectedAnimIcon3DS(int listPos) {
+	extern int spawnedtitleboxes;
+	if (!ms().is3DSEnhanced() || movingApp != -1) {
+		clearSelectedAnimIcon3DS();
+		return;
+	}
+	if (listPos < 0 || listPos >= MAX_PAGE_ITEMS || listPos >= spawnedtitleboxes || !bnriconisDSi[listPos]) {
+		clearSelectedAnimIcon3DS();
+		return;
+	}
+	if (listPos == selectedAnimPos3DS && selectedAnimReady3DS)
+		return;
+	selectedAnimPos3DS = listPos;
+	selectedAnimReady3DS = false;
+	sNDSBannerExt &ndsBanner = bnriconTile[listPos];
+	loadIcon(ndsBanner.dsi_icon[0], ndsBanner.dsi_palette[bnriconPalLine[listPos]], ICON_MOVING_BANK, true);
+	bnriconPalLoaded[listPos] = bnriconPalLine[listPos];
+	if (!pendingValid[ICON_MOVING_BANK]) {
+		selectedAnimReady3DS = true;
+	}
+}
+
 static inline void loadUnkIcon(int num) { stageConverted(num, tex().iconUnknownTexture()->palette(), tex().iconUnknownTexture()->bytes()); }
 static inline void loadGBAIcon(int num) { stageConverted(num, tex().iconGBATexture()->palette(), tex().iconGBATexture()->bytes()); }
 static inline void loadGBIcon(int num) { stageConverted(num, tex().iconGBTexture()->palette(), tex().iconGBTexture()->bytes()); }
@@ -453,15 +487,20 @@ void drawIconPeekScaled(int Xpos, int Ypos, int listPos, int peekIdx, int sizePx
 	}
 }
 
-// Direct 60-bank icon draw for 3DS Enhanced 4-row view (pos 0..59 permanently mapped).
+// Direct 60-bank icon draw for 3DS Enhanced (pos 0..59 permanently mapped across all 1..4 rows).
+// The currently selected DSi-enhanced game animates smoothly via ICON_MOVING_BANK when idle.
 void drawIconDirectScaled(int Xpos, int Ypos, int listPos, int sizePx) {
 	if (listPos < 0 || listPos >= MAX_PAGE_ITEMS)
 		return;
 	const glImage *img = nullptr;
-	if (listPos < GRID3DS_VISIBLE) {
-		img = getIcon(listPos);
+	int frame = 0;
+	if (movingApp == -1 && listPos == selectedAnimPos3DS && listPos == CURPOS && selectedAnimReady3DS && bnriconisDSi[listPos]) {
+		img = getIcon(ICON_MOVING_BANK);
+		frame = bnriconframenumY[listPos];
 		if (img && bnriconPalLine[listPos] != bnriconPalLoaded[listPos])
 			bnriconPalLoaded[listPos] = -1;
+	} else if (listPos < GRID3DS_VISIBLE) {
+		img = getIcon(listPos);
 	} else if (listPos < GRID3DS_VISIBLE + ICON_PEEK_BANKS) {
 		img = getPeekIcon(listPos - GRID3DS_VISIBLE);
 	} else {
@@ -470,30 +509,24 @@ void drawIconDirectScaled(int Xpos, int Ypos, int listPos, int sizePx) {
 	if (!img)
 		return;
 	if (sizePx == 32) {
-		glSprite(Xpos, Ypos, bannerFlip[listPos], &img[0]);
+		glSprite(Xpos, Ypos, bannerFlip[listPos], &img[frame]);
 	} else {
-		glSpriteScale(Xpos, Ypos, (sizePx * inttof32(1)) / 32, bannerFlip[listPos], &img[0]);
+		glSpriteScale(Xpos, Ypos, (sizePx * inttof32(1)) / 32, bannerFlip[listPos], &img[frame]);
 	}
 }
 
 void loadDeferredIconPalettes() {
 	const int pageItems = ms().is3DSEnhanced() ? MAX_PAGE_ITEMS : 40;
-	const bool is3DSPaged = (ms().is3DSEnhanced() && grid3DSRows < 4);
-	if (is3DSPaged && swapOverrideSide3DS != 0)
-		return;
-	const Grid3DSLayout &L = grid3DSLayout();
-	const int winStart = is3DSPaged ? (grid3DSScrollCol[ms().secondaryDevice] * L.rows) : 0;
-	const int winEnd = is3DSPaged ? (winStart + L.cols * L.rows - 1) : (pageItems - 1);
 	for (int i = 0; i < PAGE_ARRAY_SIZE; i++) {
 		if (i >= pageItems && i != MOVING_APP_SLOT)
 			continue;
 		if (bnriconPalLoaded[i] == -1) {
-			if (ms().is3DSEnhanced() && grid3DSRows >= 4 && i >= GRID3DS_VISIBLE && i < MAX_PAGE_ITEMS) {
-				bnriconPalLoaded[i] = bnriconPalLine[i];
-				continue;
-			}
-			// Never let an off-screen entry overwrite a visible bank's palette.
-			if (is3DSPaged && i < MAX_PAGE_ITEMS && (i < winStart || i > winEnd)) {
+			if (ms().is3DSEnhanced() && i < MAX_PAGE_ITEMS) {
+				if (movingApp == -1 && i == selectedAnimPos3DS && bnriconisDSi[i]) {
+					if (!vramSafeToUnmap())
+						return;
+					glLoadPalette(ICON_MOVING_BANK, bnriconTile[i].dsi_palette[bnriconPalLine[i]]);
+				}
 				bnriconPalLoaded[i] = bnriconPalLine[i];
 				continue;
 			}
@@ -1100,7 +1133,7 @@ static void iconUpdateInternal(bool isDir, const char *name, int num, int sprite
 			loadUnkIcon(spriteIdx);
 		} else if (bnriconisDSi[num]) {
 			logPrint("Custom icon found!");
-			const bool twlAnim = !isPeek && !(ms().is3DSEnhanced() && grid3DSRows >= 4);
+			const bool twlAnim = !isPeek && !(ms().is3DSEnhanced() && spriteIdx != ICON_MOVING_BANK);
 			loadIcon(ndsBanner.dsi_icon[0], ndsBanner.dsi_palette[bnriconPalLine[num]], spriteIdx, twlAnim);
 			if (!isPeek && twlAnim) bnriconPalLoaded[num] = bnriconPalLine[num];
 		} else {
@@ -1177,7 +1210,7 @@ static void iconUpdateInternal(bool isDir, const char *name, int num, int sprite
 		logPrint("NDS icon found!");
 		sNDSBannerExt &ndsBanner = bnriconTile[num];
 		if (bnriconisDSi[num]) {
-			const bool twlAnim = !isPeek && !(ms().is3DSEnhanced() && grid3DSRows >= 4);
+			const bool twlAnim = !isPeek && !(ms().is3DSEnhanced() && spriteIdx != ICON_MOVING_BANK);
 			loadIcon(ndsBanner.dsi_icon[0], ndsBanner.dsi_palette[bnriconPalLine[num]], spriteIdx, twlAnim);
 			if (!isPeek && twlAnim) bnriconPalLoaded[num] = bnriconPalLine[num];
 		} else {
