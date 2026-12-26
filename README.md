@@ -11,9 +11,11 @@ An unofficial **TWiLight Menu++** mod adding a standalone **`3DS Enhanced`** the
 
 ## Before vs After
 
-| Nintendo 3DS (Stock) | 3DS Enhanced |
+| DSi — Stock "Nintendo 3DS" Theme | DSi — "3DS Enhanced" Theme |
 | :---: | :---: |
-| ![Stock 3DS Theme](docs/screenshots/before_stock_3ds.png) | ![3DS Enhanced Theme](docs/screenshots/after_3ds_enhanced_game.png) |
+| ![Stock 3DS Theme on DSi](docs/screenshots/before_stock_3ds.png) | ![3DS Enhanced Theme on DSi](docs/screenshots/after_3ds_enhanced_game.png) |
+
+*Both run **TWiLight Menu++ for Nintendo DSi / DSi XL** (not a 3DS console) — bringing an authentic Nintendo 3DS HOME Menu look to DSi hardware.*
 
 ## Features
 - **5×3 Sculpted 3D Grid + Smooth Edge Peek:**
