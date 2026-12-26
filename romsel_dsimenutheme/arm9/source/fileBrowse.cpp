@@ -4321,14 +4321,25 @@ std::string browseForFile(const std::vector<std::string_view> extensionList) {
 						}
 
 						if (gesture == 1) {
-							const int sp = std::clamp(startScroll - dx, 0, maxScrollPx);
-							grid3DSScrollPx[dev] = sp;
-							const int newCol = std::clamp(sp / L.pitchX, 0, grid3DSMaxScrollCol(last_used_box));
+							int sp = std::clamp(startScroll - dx, 0, maxScrollPx);
+							const int maxCol = grid3DSMaxScrollCol(last_used_box);
+							// Prefetch & swap atomically at the half-column midpoint (matching snap target)
+							// so incoming columns are already in VRAM before reaching the screen edge.
+							const int newCol = std::clamp((sp + L.pitchX / 2) / L.pitchX, 0, maxCol);
 							const int oldCol = effectiveScrollCol3DS(dev);
 							if (newCol != oldCol) {
 								refreshGrid3DSWindowDelta(dirContents[scrn], oldCol, newCol);
 								snd().playScroll();
 							}
+							// While an atomic VRAM swap is pending, never drag past the currently loaded peek columns.
+							if (pendingScrollCol3DS >= 0) {
+								const int committed = grid3DSScrollCol[dev];
+								const int loPx = std::max(0, (committed - 1) * L.pitchX + 1);
+								const int hiPx = std::min(maxScrollPx, (committed + 1) * L.pitchX - 1);
+								if (hiPx >= loPx)
+									sp = std::clamp(sp, loPx, hiPx);
+							}
+							grid3DSScrollPx[dev] = sp;
 						} else if (gesture == 2) {
 							movingAppXpos = std::clamp(touch.px - 22, -6, SCREEN_WIDTH - 38);
 							movingAppYpos = std::clamp(touch.py - 22, -6, SCREEN_HEIGHT - 38);

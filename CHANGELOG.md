@@ -2,6 +2,15 @@
 
 All notable changes to **dsi-3ds-enhanced-theme** are documented in this file.
 
+## [v1.0.3] — 2026-12-26
+
+Bugfix release smoothing out stylus drag/swipe icon loading at column borders.
+
+### Fixed
+- **Stylus swipe border-icon glitch (`fileBrowse.cpp`):**
+  - Prefetched incoming columns at the half-column midpoint (`(sp + L.pitchX / 2) / L.pitchX`, matching the finger-release snap target) so VRAM finishes uploading before icons reach the screen edge.
+  - Clamped `grid3DSScrollPx` to the currently loaded peek window (`[(committed - 1) * L.pitchX + 1, (committed + 1) * L.pitchX - 1]`) while an atomic VRAM swap (`pendingScrollCol3DS >= 0`) is pending, preventing fast swipes from dragging past loaded peek columns.
+
 ## [v1.0.2] — 2026-12-26
 
 Feature & polish release bringing authentic 3DS HOME Menu zooming, smooth box-art fade-ins, 60 games per page, and cleaner modal/grid rendering.
