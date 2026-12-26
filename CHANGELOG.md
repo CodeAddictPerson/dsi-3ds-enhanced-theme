@@ -2,6 +2,16 @@
 
 All notable changes to **dsi-3ds-enhanced-theme** are documented in this file.
 
+## [v1.0.1] — 2026-12-26
+
+Bugfix release addressing real DSi XL audio & D-pad feedback.
+
+### Fixed
+- **Silent custom `sfx.bin`:** added the missing `-d` (Nintendo DS format) flag to `mmutil` in `tools/build_sfx.py` (previously built a GBA-format bank that was silent on DSi).
+- **D-pad hold speed & dropped rapid double-taps on real DSi XL:**
+  - Tuned repeat speed in `3DS Enhanced` from `keysSetRepeat(10, 2)` to `keysSetRepeat(15, 5)` for smoother, more controlled scrolling.
+  - Raised `boxArtDelay3DS` from `6` to `15` frames (`~250 ms`), reset it inside `move3DSCursor()`, and guaranteed `held |= (pressed & DPAD)` so rapid taps are never swallowed by SD box-art reads.
+
 ## [v1.0.0] — 2026-12-26
 
 First public release of the **`3DS Enhanced`** theme (`THEME = 7`) for **TWiLight Menu++** on Nintendo DSi / DSi XL (based on `DS-Homebrew/TWiLightMenu` commit `f40a056`).
