@@ -24,16 +24,23 @@ An unofficial **TWiLight Menu++** mod adding a standalone **`3DS Enhanced`** the
 - **Smooth D-pad Hold on Real DSi Hardware:** Defers `updateBoxArt()` SD `access()` + PNG decode while D-pad is held (`6` frames after release) to eliminate real-hardware scroll stutter.
 - **DMCA-Safe 20-Slot Audio System:** Loads optional user-supplied `sfx.bin` from the SD card and falls back cleanly to stock TWiLight Menu++ DSi SFX if missing.
 
-## Installation (Prebuilt Release)
-1. Install a recent base release of **TWiLight Menu++** on your DSi/flashcard SD card.
-2. Download the 6 `.srldr` binaries from the [Releases](../../releases) page and replace them on your SD card:
-   - `sd:/_nds/TWiLightMenu/dsimenu.srldr`
-   - `sd:/_nds/TWiLightMenu/settings.srldr`
-   - `sd:/_nds/TWiLightMenu/main.srldr`
-   - `sd:/_nds/TWiLightMenu/mainmenu.srldr`
-   - `sd:/_nds/TWiLightMenu/manual.srldr`
-   - `sd:/_nds/TWiLightMenu/imageview.srldr`
-3. Open **TWiLight Menu++ Settings** → **GUI settings** → **User Interface** → select **`3DS Enhanced`** (or set `THEME = 7` in `sd:/_nds/TWiLightMenu/settings.ini`).
+## Installation (No Coding Required)
+
+> **Tip:** Back up your existing `.srldr` files before replacing them so you can easily revert anytime.
+
+1. Make sure you already have a recent version of **TWiLight Menu++** installed on your SD card (DSi) or flashcard microSD.
+2. Download all **6 `.srldr` files** from the **[Latest Release](https://github.com/CodeAddictPerson/dsi-3ds-enhanced-theme/releases/latest)**.
+3. Copy and **replace** them inside the `_nds/TWiLightMenu/` folder on the root of your SD card:
+   - `SD:/_nds/TWiLightMenu/dsimenu.srldr`
+   - `SD:/_nds/TWiLightMenu/settings.srldr`
+   - `SD:/_nds/TWiLightMenu/main.srldr`
+   - `SD:/_nds/TWiLightMenu/mainmenu.srldr`
+   - `SD:/_nds/TWiLightMenu/manual.srldr`
+   - `SD:/_nds/TWiLightMenu/imageview.srldr`
+4. Safely eject your SD card, boot **TWiLight Menu++** on your DSi / DSi XL, and switch the theme:
+   - **Settings** → **GUI settings** → **User Interface** → **`3DS Enhanced`**
+   - *(Alternative: set `THEME = 7` inside `SD:/_nds/TWiLightMenu/settings.ini`)*
+5. *(Optional — Virtual Console users)* If you see a *Virtual Console add-on out of date* message, update the `extras/config.*.ini` files from the matching TWiLight Menu++ `Virtual Console (DSi or Flashcard)` add-on folder so GB/GBC/NES/SNES/etc. ROMs keep showing up.
 
 ## Custom Sound Effects (DMCA-Safe, Optional)
 No copyrighted audio is shipped. Without a custom bank, `3DS Enhanced` automatically falls back to stock TWiLight Menu++ DSi sound effects.
