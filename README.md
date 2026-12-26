@@ -9,7 +9,7 @@ An unofficial **TWiLight Menu++** mod adding a standalone **`3DS Enhanced`** the
 
 > **Disclaimer:** This is an unofficial community modification of [DS-Homebrew/TWiLightMenu](https://github.com/DS-Homebrew/TWiLightMenu), licensed under **GNU GPL v3.0** (`LICENSE`). No copyrighted Nintendo firmware, ROMs, box art, or audio files are included in this repository or its releases.
 
-## Before vs After
+## Before vs After (on Nintendo DSi)
 
 | Before — Stock DSi Menu (1×1) | After — `3DS Enhanced` Theme (5×3) |
 | :---: | :---: |
