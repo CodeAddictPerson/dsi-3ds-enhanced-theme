@@ -1604,7 +1604,7 @@ void perGameSettings (std::string filename, bool* dsiBinariesFound, bool* dsiBin
 	}
 	updateText(false);
 
-	keysSetRepeat(10, 2); // Reset key repeat
+	keysSetRepeat(ms().is3DSEnhanced() ? 15 : 10, ms().is3DSEnhanced() ? 5 : 2); // Reset key repeat
 }
 
 std::string getSavExtension(void) {
