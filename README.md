@@ -1,6 +1,7 @@
 # dsi-3ds-enhanced-theme
 
-An **unofficial** mod of **TWiLight Menu++** adding a standalone **`3DS Enhanced`** theme (`THEME = 7`) that brings an authentic **Nintendo 3DS HOME Menu** experience to Nintendo DSi / DSi XL hardware — while keeping the stock **`Nintendo 3DS`** theme (`THEME = 1`) completely untouched.
+**Turn your Nintendo DSi / DSi XL menu into a real Nintendo 3DS HOME Menu!**  
+An unofficial **TWiLight Menu++** mod adding a standalone **`3DS Enhanced`** theme — featuring a sculpted 5×3 grid with smooth edge-peek scrolling, authentic 3DS-style dialogs, and a DMCA-safe 20-slot sound system — while keeping the stock **`Nintendo 3DS`** theme untouched.
 
 > **Disclaimer:** This is an unofficial community modification of [DS-Homebrew/TWiLightMenu](https://github.com/DS-Homebrew/TWiLightMenu), licensed under **GNU GPL v3.0** (`LICENSE`). No copyrighted Nintendo firmware, ROMs, box art, or audio files are included in this repository or its releases.
 
