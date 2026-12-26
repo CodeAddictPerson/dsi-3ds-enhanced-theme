@@ -35,14 +35,8 @@ An unofficial **TWiLight Menu++** mod adding a standalone **`3DS Enhanced`** the
 > **Tip:** Back up your existing `.srldr` files before replacing them so you can easily revert anytime.
 
 1. Make sure you already have a recent version of **TWiLight Menu++** installed on your SD card (DSi) or flashcard microSD.
-2. Download all **6 `.srldr` files** from the **[Latest Release](https://github.com/CodeAddictPerson/dsi-3ds-enhanced-theme/releases/latest)**.
-3. Copy and **replace** them inside the `_nds/TWiLightMenu/` folder on the root of your SD card:
-   - `SD:/_nds/TWiLightMenu/dsimenu.srldr`
-   - `SD:/_nds/TWiLightMenu/settings.srldr`
-   - `SD:/_nds/TWiLightMenu/main.srldr`
-   - `SD:/_nds/TWiLightMenu/mainmenu.srldr`
-   - `SD:/_nds/TWiLightMenu/manual.srldr`
-   - `SD:/_nds/TWiLightMenu/imageview.srldr`
+2. Download **`dsi-3ds-enhanced-theme-v1.0.0.zip`** from the **[Latest Release](https://github.com/CodeAddictPerson/dsi-3ds-enhanced-theme/releases/latest)**.
+3. **Extract the ZIP directly to the root of your SD card** and choose **Replace** when prompted (it contains the exact `_nds/TWiLightMenu/` folder structure with all 6 `.srldr` files: `dsimenu.srldr`, `settings.srldr`, `main.srldr`, `mainmenu.srldr`, `manual.srldr`, and `imageview.srldr`).
 4. Put the SD card back into your DSi / DSi XL, boot **TWiLight Menu++**, and switch the theme:
    - **Settings** → **GUI settings** → **User Interface** → **`3DS Enhanced`**
    - *(Alternative: set `THEME = 7` inside `SD:/_nds/TWiLightMenu/settings.ini`)*
@@ -67,6 +61,9 @@ Requires **devkitPro** (`devkitARM`, `libnds`, `grit`, `mmutil`, `ndstool`):
 - Build `romsel_dsimenutheme` (`dsimenu.srldr`) as usual via `make`.
 - For subprojects (`settings`, `title`, `quickmenu`, `manual`, `imageview`), run `make bootloader bootstub` before `make -j$(nproc) dist` to avoid the `load_bin.h` race.
 - See [`AGENTS.md`](AGENTS.md) for architecture notes and contributor guidelines, and [`README_UPSTREAM.md`](README_UPSTREAM.md) for the original TWiLight Menu++ README.
+
+## Changelog & Known Issues
+See [`CHANGELOG.md`](CHANGELOG.md) for version history, known issues, and planned improvements.
 
 ## Credits & License
 - Base project: [DS-Homebrew/TWiLightMenu](https://github.com/DS-Homebrew/TWiLightMenu) and all TWiLight Menu++ contributors (based on commit `f40a056`).
