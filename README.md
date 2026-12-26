@@ -6,13 +6,9 @@ An **unofficial** mod of **TWiLight Menu++** adding a standalone **`3DS Enhanced
 
 ## Before vs After
 
-| Stock `Nintendo 3DS` (`THEME = 1`) | `3DS Enhanced` (`THEME = 7`) |
+| Nintendo 3DS (Stock) | 3DS Enhanced |
 | :---: | :---: |
 | ![Stock 3DS Theme](docs/screenshots/before_stock_3ds.png) | ![3DS Enhanced Theme](docs/screenshots/after_3ds_enhanced_game.png) |
-
-**Empty slot & full-width `Open` bar:**
-
-![3DS Enhanced Empty Slot](docs/screenshots/after_3ds_enhanced_empty.png)
 
 ## Features
 - **5×3 Sculpted 3D Grid + Smooth Edge Peek:**
