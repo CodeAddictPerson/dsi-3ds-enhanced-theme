@@ -478,11 +478,22 @@ void drawIconDirectScaled(int Xpos, int Ypos, int listPos, int sizePx) {
 
 void loadDeferredIconPalettes() {
 	const int pageItems = ms().is3DSEnhanced() ? MAX_PAGE_ITEMS : 40;
+	const bool is3DSPaged = (ms().is3DSEnhanced() && grid3DSRows < 4);
+	if (is3DSPaged && swapOverrideSide3DS != 0)
+		return;
+	const Grid3DSLayout &L = grid3DSLayout();
+	const int winStart = is3DSPaged ? (grid3DSScrollCol[ms().secondaryDevice] * L.rows) : 0;
+	const int winEnd = is3DSPaged ? (winStart + L.cols * L.rows - 1) : (pageItems - 1);
 	for (int i = 0; i < PAGE_ARRAY_SIZE; i++) {
 		if (i >= pageItems && i != MOVING_APP_SLOT)
 			continue;
 		if (bnriconPalLoaded[i] == -1) {
 			if (ms().is3DSEnhanced() && grid3DSRows >= 4 && i >= GRID3DS_VISIBLE && i < MAX_PAGE_ITEMS) {
+				bnriconPalLoaded[i] = bnriconPalLine[i];
+				continue;
+			}
+			// Never let an off-screen entry overwrite a visible bank's palette.
+			if (is3DSPaged && i < MAX_PAGE_ITEMS && (i < winStart || i > winEnd)) {
 				bnriconPalLoaded[i] = bnriconPalLine[i];
 				continue;
 			}

@@ -61,6 +61,10 @@ extern int zoomAnimFromScrollPx;
 extern int grid3DSScrollCol[2];
 extern int grid3DSScrollPx[2];
 extern volatile int pendingScrollCol3DS;
+extern volatile int swapOverrideSide3DS; // 0=normal, 1=col 0 uses PEEK_LEFT, -1=col cols-1 uses PEEK_RIGHT
+extern volatile int swapGpuFence3DS;     // decremented after GFX_FLUSH; 0 guarantees previous list is retired
+extern volatile int swapEaseTargetCol3DS;// -1=use grid3DSScrollCol; >=0=ease target during 5-step park-in-peek swap
+extern volatile int swapActiveDir3DS;    // 0=none, 1=stepping right (pre-commit), -1=stepping left (pre-commit)
 extern bool grid3DSScrollDrag;
 extern bool cursor3DSSnap;
 extern int pressed3DSUI;      // 0=none, 1=Manual, 2=Open, 3=LeftArrow, 4=RightArrow, 5=Tile, 6=ZoomIn, 7=ZoomOut

@@ -2,6 +2,17 @@
 
 All notable changes to **dsi-3ds-enhanced-theme** are documented in this file.
 
+## [v1.0.4] — 2026-12-26
+
+Bugfix release eliminating the 1–3 frame border-icon swap glitch on real DSi XL hardware during stylus swiping and horizontal scrolling.
+
+### Fixed
+- **5-step GPU-fenced park-in-peek column swap (`graphics.h/.cpp`, `fileBrowse.cpp`):**
+  - Replaced the single-step `MAIN` bank overwrite with a 5-step park-in-peek state machine (`depart → peek`, 2-vblank `swapGpuFence3DS` after `GFX_FLUSH = 0`, `arrive → MAIN`, commit + 2-vblank fence, prefetch outer peek).
+  - Guarantees no `MAIN` or `PEEK` bank is ever overwritten while an active or latched DS 3D command list still references it, and no `PEEK` slot is overwritten while visible on screen (`18 px` exit offset in 3-row mode, `15 px` in 1–2-row modes).
+- **Off-screen palette guard (`iconTitle.cpp`, `graphics.cpp`):**
+  - Scoped `loadDeferredIconPalettes()` to the currently visible scroll window during `1–3`-row views and skipped off-screen/mid-swap palette writes so neighboring games never overwrite an active bank's palette.
+
 ## [v1.0.3] — 2026-12-26
 
 Bugfix release smoothing out stylus drag/swipe icon loading at column borders.

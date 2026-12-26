@@ -144,6 +144,10 @@ static const u16 kZoomEase[ZOOM_ANIM_FRAMES + 1] = {
 int grid3DSScrollCol[2] = {0, 0};
 int grid3DSScrollPx[2] = {0, 0};
 volatile int pendingScrollCol3DS = -1;
+volatile int swapOverrideSide3DS = 0;
+volatile int swapGpuFence3DS = 0;
+volatile int swapEaseTargetCol3DS = -1;
+volatile int swapActiveDir3DS = 0;
 bool grid3DSScrollDrag = false;
 static int cursor3DSDrawX = GRID3DS_ORIGIN_X;
 static int cursor3DSDrawY = GRID3DS_ORIGIN_Y;
@@ -1082,7 +1086,7 @@ void vBlankHandler() {
 			if (showdialogbox && dbox_Ypos == -192) {
 				// Reload the dialog box palettes here...
 				reloadDboxPalette();
-			} else if (!showdialogbox && !isIconStagingBusy()) {
+			} else if (!showdialogbox && !isIconStagingBusy() && swapOverrideSide3DS == 0 && swapGpuFence3DS == 0) {
 				reloadIconPalettes();
 			}
 			vblankRefreshCounter = 0;
@@ -1452,6 +1456,7 @@ void vBlankHandler() {
 
 	if (ms().is3DSEnhanced()) {
 		if (selectMenu3DSActive || perGame3DSActive) updateFrame = true;
+		if (swapGpuFence3DS > 0) updateFrame = true;
 		// 1. Calm 3DS breathing mint pulse on selection cursor
 		startBorderZoomAnimDelay++;
 		if (startBorderZoomAnimDelay >= 10) {
@@ -1467,12 +1472,24 @@ void vBlankHandler() {
 		const int dev = ms().secondaryDevice;
 		const int maxScrollCol = grid3DSMaxScrollCol(last_used_box);
 		grid3DSScrollCol[dev] = std::clamp(grid3DSScrollCol[dev], 0, maxScrollCol);
-		const int targetScrollPx = grid3DSScrollCol[dev] * L.pitchX;
+		const int committedCol = grid3DSScrollCol[dev];
+		const int easeCol = (swapEaseTargetCol3DS >= 0) ? std::clamp((int)swapEaseTargetCol3DS, 0, maxScrollCol) : committedCol;
+		int targetScrollPx = easeCol * L.pitchX;
+		if (swapActiveDir3DS > 0) {
+			targetScrollPx = std::min(targetScrollPx, committedCol * L.pitchX + L.pitchX - 1);
+		} else if (swapActiveDir3DS < 0) {
+			targetScrollPx = std::max(targetScrollPx, std::max(0, (committedCol - 1) * L.pitchX + 1));
+		} else if (swapEaseTargetCol3DS >= 0) {
+			const int loPx = std::max(0, (committedCol - 1) * L.pitchX + 1);
+			const int hiPx = std::min(maxScrollCol * L.pitchX, (committedCol + 1) * L.pitchX - 1);
+			if (hiPx >= loPx)
+				targetScrollPx = std::clamp(targetScrollPx, loPx, hiPx);
+		}
 		const bool waitSwap = (pendingScrollCol3DS >= 0);
 		if (grid3DSScrollDrag) {
 			updateFrame = true;
 		} else if (!waitSwap && cursor3DSSnap) {
-			grid3DSScrollPx[dev] = targetScrollPx;
+			grid3DSScrollPx[dev] = committedCol * L.pitchX;
 		} else if (!waitSwap && grid3DSScrollPx[dev] != targetScrollPx) {
 			const int diff = targetScrollPx - grid3DSScrollPx[dev];
 			int step = diff / 3;
@@ -1879,6 +1896,8 @@ void vBlankHandler() {
 					// In 5/6-row views, never draw empty trailing tiles beyond the 40-item page.
 					const bool isLeftPeek = (!direct40 && col == -1);
 					const bool isRightPeek = (!direct40 && col == L.cols);
+					const bool useSwapLeft = (!direct40 && swapOverrideSide3DS == 1 && col == 0);
+					const bool useSwapRight = (!direct40 && swapOverrideSide3DS == -1 && col == L.cols - 1);
 					const int tx = L.originX + (scrollCol + col) * L.pitchX - scrollPx;
 					const int ty = L.originY + row * L.pitchY;
 					// Clip cleanly against the live scrolling tray endcaps using full sprite bounds
@@ -1902,8 +1921,8 @@ void vBlankHandler() {
 								drawTileBox(tx, ty, tex().folderImage());
 								if (customIcon[i]) {
 									if (direct40) drawIconDirectScaled(tx + L.iconOff, ty + L.iconOff, i, L.iconSize);
-									else if (isLeftPeek) drawIconPeekScaled(tx + L.iconOff, ty + L.iconOff, i, ICON_PEEK_LEFT_BANK(row), L.iconSize);
-									else if (isRightPeek) drawIconPeekScaled(tx + L.iconOff, ty + L.iconOff, i, ICON_PEEK_RIGHT_BANK(row), L.iconSize);
+									else if (isLeftPeek || useSwapLeft) drawIconPeekScaled(tx + L.iconOff, ty + L.iconOff, i, ICON_PEEK_LEFT_BANK(row), L.iconSize);
+									else if (isRightPeek || useSwapRight) drawIconPeekScaled(tx + L.iconOff, ty + L.iconOff, i, ICON_PEEK_RIGHT_BANK(row), L.iconSize);
 									else drawIconScaled(tx + L.iconOff, ty + L.iconOff, i, L.iconSize);
 								}
 							}
@@ -1913,9 +1932,9 @@ void vBlankHandler() {
 								glSpriteScale(tx + L.iconOff, ty + L.iconOff, (L.iconSize * inttof32(1)) / 64, GL_FLIP_NONE, &tex().settingsImage()[1]);
 							} else if (direct40) {
 								drawIconDirectScaled(tx + L.iconOff, ty + L.iconOff, i, L.iconSize);
-							} else if (isLeftPeek) {
+							} else if (isLeftPeek || useSwapLeft) {
 								drawIconPeekScaled(tx + L.iconOff, ty + L.iconOff, i, ICON_PEEK_LEFT_BANK(row), L.iconSize);
-							} else if (isRightPeek) {
+							} else if (isRightPeek || useSwapRight) {
 								drawIconPeekScaled(tx + L.iconOff, ty + L.iconOff, i, ICON_PEEK_RIGHT_BANK(row), L.iconSize);
 							} else {
 								drawIconScaled(tx + L.iconOff, ty + L.iconOff, i, L.iconSize);
@@ -2450,6 +2469,11 @@ void vBlankHandler() {
 		glEnd2D();
 		GFX_FLUSH = 0;
 		updateFrame = false;
+		if (swapGpuFence3DS > 0) {
+			swapGpuFence3DS = swapGpuFence3DS - 1;
+		}
+	} else if (swapGpuFence3DS > 0) {
+		swapGpuFence3DS = swapGpuFence3DS - 1;
 	}
 
 	if (boxArtColorDeband) {
