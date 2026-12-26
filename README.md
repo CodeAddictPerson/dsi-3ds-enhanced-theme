@@ -5,7 +5,7 @@
 ![License GPL v3](https://img.shields.io/badge/License-GPLv3-blue?style=flat-square)
 
 **Turn your Nintendo DSi / DSi XL menu into a real Nintendo 3DS HOME Menu!**  
-An unofficial **TWiLight Menu++** mod adding a standalone **`3DS Enhanced`** theme — featuring a sculpted 5×3 grid with smooth edge-peek scrolling, authentic 3DS-style dialogs, and a DMCA-safe 20-slot sound system — while keeping the stock **`Nintendo 3DS`** theme untouched.
+An unofficial **TWiLight Menu++** mod adding a standalone **`3DS Enhanced`** theme — featuring a sculpted 5×3 grid with smooth edge-peek scrolling, authentic 3DS-style dialogs, and a custom 20-slot sound system — while keeping the stock **`Nintendo 3DS`** theme untouched.
 
 > **Disclaimer:** This is an unofficial community modification of [DS-Homebrew/TWiLightMenu](https://github.com/DS-Homebrew/TWiLightMenu), licensed under **GNU GPL v3.0** (`LICENSE`). No copyrighted Nintendo firmware, ROMs, box art, or audio files are included in this repository or its releases.
 
@@ -28,7 +28,7 @@ An unofficial **TWiLight Menu++** mod adding a standalone **`3DS Enhanced`** the
   - Folder / `↩` / no-Manual / empty slot → seamless full-width **`Open`** bar (0-VRAM glyph mask).
 - **Redesigned `SELECT menu` & Per-Game Settings:** Clean `drawDbox()`-backed modal cards with seafoam focus pills, custom pixel icons, slim scrollbar, and full D-pad + touch support.
 - **Smooth D-pad Hold on Real DSi Hardware:** Defers `updateBoxArt()` SD `access()` + PNG decode while D-pad is held (`6` frames after release) to eliminate real-hardware scroll stutter.
-- **DMCA-Safe 20-Slot Audio System:** Loads optional user-supplied `sfx.bin` from the SD card and falls back cleanly to stock TWiLight Menu++ DSi SFX if missing.
+- **Custom 20-Slot Audio System:** Loads optional user-supplied `sfx.bin` from the SD card and falls back cleanly to stock TWiLight Menu++ DSi SFX if missing.
 
 ## Installation (No Coding Required)
 
@@ -48,7 +48,7 @@ An unofficial **TWiLight Menu++** mod adding a standalone **`3DS Enhanced`** the
    - *(Alternative: set `THEME = 7` inside `SD:/_nds/TWiLightMenu/settings.ini`)*
 5. *(Optional — Virtual Console users)* If you see a *Virtual Console add-on out of date* message, update the `extras/config.*.ini` files from the matching TWiLight Menu++ `Virtual Console (DSi or Flashcard)` add-on folder so GB/GBC/NES/SNES/etc. ROMs keep showing up.
 
-## Custom Sound Effects (DMCA-Safe, Optional)
+## Custom Sound Effects (Optional)
 To avoid distributing copyrighted Nintendo audio, **no proprietary sound bank is included** in public builds of `3DS Enhanced`.  
 If you do not provide a custom `sfx.bin`, TWiLight Menu++ automatically falls back to its built-in DSi sound effects.
 
