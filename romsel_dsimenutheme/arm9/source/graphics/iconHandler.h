@@ -1,0 +1,129 @@
+#include <gl2d.h>
+#include <nds.h> // REG_VCOUNT, for vramSafeToUnmap() below
+
+#pragma once
+
+// Half-width of the 1-row icon strip's draw window (DSi / Saturn / HBL themes),
+// in boxes either side of the cursor. The 3DS 5x3 grid uses 15 visible slots.
+#define ICON_GRID_MAX_OFFSET 3
+
+#define GRID3DS_COLS 5
+#define GRID3DS_ROWS 3
+#define GRID3DS_VISIBLE (GRID3DS_COLS * GRID3DS_ROWS)
+#define GRID3DS_ORIGIN_X 20
+#define GRID3DS_ORIGIN_Y 31
+#define GRID3DS_PITCH_X 44
+#define GRID3DS_PITCH_Y 44
+
+// Static 32x32 edge-peek banks for 3DS Enhanced left (col -1) and right (col +5) columns.
+// 6 * 512 B = 3.0 KB total Bank A VRAM (allocated only for ETheme3DSEnhanced).
+#define ICON_PEEK_BANKS 6
+#define ICON_PEEK_LEFT_BANK(row)  (row)
+#define ICON_PEEK_RIGHT_BANK(row) (GRID3DS_ROWS + (row))
+#define ICON_PEEK_BASE NDS_ICON_BANK_COUNT
+#define IS_PEEK_BANK_IDX(i) ((i) >= ICON_PEEK_BASE && (i) < ICON_PEEK_BASE + ICON_PEEK_BANKS)
+
+// Maximum number of icon texture banks reserved in arrays (15 for 3DS 5x3 grid).
+// Runtime iconManagerInit() only uploads VRAM for activeIconGridBanks + 1
+// (15 + 1 = 16 for 3DS theme, 7 + 1 = 8 for DSi/Saturn/HBL) so Bank A headroom
+// is preserved for heavy custom DSi themes.
+#define ICON_GRID_BANKS GRID3DS_VISIBLE
+
+// Runtime active bank count (set by iconManagerInit() before any icons load).
+extern int activeIconGridBanks;
+
+// Slot reserved in every per-title cache array (gameTid[], bnrSysSettings[],
+// customIcon[], bnriconTile[], ... -- all sized 41) for the app being carried in
+// move mode. It is NOT the app'''s index in the list: that keeps counting past 40
+// on later pages, and indexing the caches with it reads out of bounds.
+#define MOVING_APP_SLOT 40
+
+// Dedicated bank for the app being dragged in move mode (cache MOVING_APP_SLOT).
+#define ICON_MOVING_BANK ICON_GRID_BANKS
+
+#define NDS_ICON_BANK_COUNT (ICON_GRID_BANKS + 1)
+
+// Maps a list position (0..39) to the bank holding its icon. Every load site
+// and every draw site must agree on this one expression.
+#define ICON_GRID_BANK(pos) ((pos) % activeIconGridBanks)
+
+#define TWL_ICON_FRAMES 8
+#define TWL_TEX_HEIGHT 256
+
+// The blanking interval is the only time it is safe to upload to VRAM. Every GL
+// upload switches its bank to LCD mode for the length of the copy --
+// glTexImage2D takes VRAM A-D (the 3D textures and both backgrounds) and
+// glColorTableEXT takes E/F/G -- so one that runs during active display blanks
+// them mid-scanout and shows up as a horizontal stripe. The vblank handler does
+// not always start on line 192: an SD read on the main thread can hold the IRQ
+// off well past it, and SD reads are exactly what queues these uploads while
+// scrolling. So check this before each one rather than assuming.
+// The margin matters as much as the lower bound: blanking is lines 192..262, and
+// an upload started at 260 still finishes under the beam. Several banks can be
+// queued at once, so check this before each one rather than only on entry.
+#define VRAM_UNMAP_LAST_SAFE_LINE 250
+static inline bool vramSafeToUnmap() {
+	const int line = REG_VCOUNT;
+	return line >= 192 && line <= VRAM_UNMAP_LAST_SAFE_LINE;
+}
+
+// Checks if the icon is a bad index
+#define BAD_ICON_IDX(i) (i < 0 || i > (NDS_ICON_BANK_COUNT - 1))
+
+/**
+ * Gets the current icon stored at the specified index.
+ * If the index is out of bounds or the icon manager is not
+ * initialized, returns null.
+ */
+const glImage* getIcon(int num);
+const glImage* getPeekIcon(int peekIdx);
+void glLoadPeekIcon(int peekIdx, const u16 *palette, const u8 *tiles);
+
+/**
+ * Allocates and initializes the VRAM locations for
+ * icons. Must be called before the icon manager is used.
+ */
+void iconManagerInit();
+
+/**
+ * Loads an icon into one of the NDS_ICON_BANK_COUNT existing banks,
+ * overwritting the previous data.
+ * num must be in the range [0, NDS_ICON_BANK_COUNT - 1] else this
+ * function does nothing.
+ * 
+ * If init is true, then the palettes will be copied into
+ * texture memory before being bound with
+ * glColorTableEXT. 
+ * 
+ * Otherwise, they will be replacing the existing palette
+ * using glColorTableSubEXT at the same memory location.
+ * 
+ * texHeight must be a power of two, or bad things will happen.
+ */
+void glLoadIcon(int num, const u16 *palette, const u8 *tiles, int texHeight = 32);
+
+/**
+ * Loads an icon's palette into one of the NDS_ICON_BANK_COUNT existing
+ * banks, overwritting the previous data.
+ * num must be in the range [0, NDS_ICON_BANK_COUNT - 1] else this
+ * function does nothing.
+ */
+void glLoadPalette(int num, const u16 *palette);
+
+
+/**
+ * Clears an icon in the bank.
+ */
+void glClearIcon(int num);
+
+/**
+ * Reloads the palette of the icon in the 
+ * numth slot, if it has been corrupted.
+ */
+void glReloadIconPalette(int num);
+
+/**
+ * Reloads the palette of all the icons in a slot, if
+ * they have been corrupted.
+ */
+void reloadIconPalettes();
