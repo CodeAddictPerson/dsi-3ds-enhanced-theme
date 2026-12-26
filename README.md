@@ -35,7 +35,7 @@ An unofficial **TWiLight Menu++** mod adding a standalone **`3DS Enhanced`** the
 > **Tip:** Back up your existing `.srldr` files before replacing them so you can easily revert anytime.
 
 1. Make sure you already have a recent version of **TWiLight Menu++** installed on your SD card (DSi) or flashcard microSD.
-2. Download **`dsi-3ds-enhanced-theme-v1.0.0.zip`** from the **[Latest Release](https://github.com/CodeAddictPerson/dsi-3ds-enhanced-theme/releases/latest)**.
+2. Download the latest **`dsi-3ds-enhanced-theme-*.zip`** from the **[Latest Release](https://github.com/CodeAddictPerson/dsi-3ds-enhanced-theme/releases/latest)**.
 3. **Extract the ZIP directly to the root of your SD card** and choose **Replace** when prompted (it contains the exact `_nds/TWiLightMenu/` folder structure with all 6 `.srldr` files: `dsimenu.srldr`, `settings.srldr`, `main.srldr`, `mainmenu.srldr`, `manual.srldr`, and `imageview.srldr`).
 4. Put the SD card back into your DSi / DSi XL, boot **TWiLight Menu++**, and switch the theme:
    - **Settings** → **GUI settings** → **User Interface** → **`3DS Enhanced`**
