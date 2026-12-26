@@ -588,6 +588,8 @@ static void refreshGrid3DSWindowDelta(const std::vector<DirEntry> &entries, int 
 	refreshGrid3DSPeekIcons(entries, newCol);
 }
 
+static int boxArtDelay3DS = 0;
+
 static void move3DSCursor(int newPos, const std::vector<DirEntry> &entries) {
 	const int clamped = std::clamp(newPos, 0, last_used_box);
 	if (clamped == CURPOS) {
@@ -611,6 +613,7 @@ static void move3DSCursor(int newPos, const std::vector<DirEntry> &entries) {
 	settingsChanged = true;
 	bannerTextShown = false;
 	edgeBumpSoundPlayed = false;
+	boxArtDelay3DS = 0;
 
 	if (boxArtLoaded) {
 		if (!rocketVideo_topVisible)
@@ -822,15 +825,14 @@ void updateBoxArt(void) {
 	if (ms().theme == TWLSettings::EThemeHBL || ms().macroMode || boxArtLoaded) return;
 	if (!ms().is3DSEnhanced() && !ms().showBoxArt) return;
 
-	// While holding D-pad on real DSi hardware, defer SD boxart access()/PNG decode
-	// until the user pauses/releases so scrolling stays instant 60 FPS.
-	static int boxArtDelay3DS = 0;
+	// While holding or rapidly tapping D-pad on real DSi hardware, defer SD boxart
+	// access()/PNG decode until paused for ~250 ms so taps are never swallowed.
 	if (ms().is3DSEnhanced()) {
 		if (keysHeld() & (KEY_LEFT | KEY_RIGHT | KEY_UP | KEY_DOWN)) {
 			boxArtDelay3DS = 0;
 			return;
 		}
-		if (boxArtDelay3DS < 6) {
+		if (boxArtDelay3DS < 15) {
 			boxArtDelay3DS++;
 			return;
 		}
@@ -3944,6 +3946,7 @@ std::string browseForFile(const std::vector<std::string_view> extensionList) {
 		}
 		displayGameIcons = true;
 		if (ms().is3DSEnhanced()) {
+			keysSetRepeat(15, 5); // Comfortable 3DS-like hold delay & repeat speed
 			cursor3DSSnap = true;
 			if (CURPOS + PAGENUM * 40 < (int)dirContents[scrn].size()) {
 				showSTARTborder = true;
@@ -4008,6 +4011,10 @@ std::string browseForFile(const std::vector<std::string_view> extensionList) {
 				scanKeys();
 				pressed = keysDown();
 				held = keysDownRepeat();
+				if (ms().is3DSEnhanced()) {
+					// Guarantee rapid D-pad double-taps are never dropped by key repeat state
+					held |= (pressed & (KEY_LEFT | KEY_RIGHT | KEY_UP | KEY_DOWN));
+				}
 				touchRead(&touch);
 
 				boxArtFound = ((CURPOS + PAGENUM * 40) < ((int)dirContents[scrn].size()));
