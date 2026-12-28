@@ -1,8 +1,10 @@
 # dsi-3ds-enhanced-theme
 
-![Built with Google Antigravity](https://img.shields.io/badge/Built%20with-Google%20Antigravity-4285F4?style=flat-square&logo=google&logoColor=white)
-![Model Gemini Helium High](https://img.shields.io/badge/Model-Gemini%20Helium%20High-8E75B2?style=flat-square)
-![License GPL v3](https://img.shields.io/badge/License-GPLv3-blue?style=flat-square)
+[![Latest Release](https://img.shields.io/github/v/release/CodeAddictPerson/dsi-3ds-enhanced-theme?style=flat-square&label=Release&color=34C759)](https://github.com/CodeAddictPerson/dsi-3ds-enhanced-theme/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/CodeAddictPerson/dsi-3ds-enhanced-theme/total?style=flat-square&label=Downloads&color=007AFF)](https://github.com/CodeAddictPerson/dsi-3ds-enhanced-theme/releases)
+![Platform](https://img.shields.io/badge/Platform-Nintendo%20DSi%20%2F%20DSi%20XL-E60012?style=flat-square)
+[![TWiLight Menu++](https://img.shields.io/badge/Based%20on-TWiLight%20Menu%2B%2B-5856D6?style=flat-square)](https://github.com/DS-Homebrew/TWiLightMenu)
+[![License GPL v3](https://img.shields.io/badge/License-GPLv3-blue?style=flat-square)](LICENSE)
 
 **Turn your Nintendo DSi / DSi XL menu into a real Nintendo 3DS HOME Menu!**  
 An unofficial **TWiLight Menu++** mod adding a standalone **`3DS Enhanced`** theme — featuring a sculpted 5×3 grid with smooth edge-peek scrolling, authentic 3DS-style dialogs, and a custom 20-slot sound system — while keeping the stock **`Nintendo 3DS`** theme untouched.
