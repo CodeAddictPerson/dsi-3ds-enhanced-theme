@@ -13,7 +13,7 @@ An unofficial **TWiLight Menu++** mod adding a standalone **`3DS Enhanced`** the
 
 ## Before vs After (on Nintendo DSi)
 
-| Before — Stock DSi Menu (1×1) | After — `3DS Enhanced` Theme (5×3) |
+| Before — Stock DSi Menu (1×1) | After — `3DS Enhanced` Theme (1–4 Rows) |
 | :---: | :---: |
 | ![Stock DSi Theme](docs/screenshots/before_stock_dsi.png) | ![3DS Enhanced Theme on DSi](docs/screenshots/after_3ds_enhanced_game.png) |
 
