@@ -7,7 +7,7 @@
 [![License GPL v3](https://img.shields.io/badge/License-GPLv3-blue?style=flat-square)](LICENSE)
 
 **Turn your Nintendo DSi / DSi XL menu into a real Nintendo 3DS HOME Menu!**  
-An unofficial **TWiLight Menu++** mod adding a standalone **`3DS Enhanced`** theme — featuring a sculpted 5×3 grid with smooth edge-peek scrolling, authentic 3DS-style dialogs, and a custom 20-slot sound system — while keeping the stock **`Nintendo 3DS`** theme untouched.
+An unofficial **TWiLight Menu++** mod adding a standalone **`3DS Enhanced`** theme — featuring a **zoomable 1–4 row grid**, **60 games per page**, locked 60 FPS stylus scrolling, authentic 3DS-style dialogs, and a custom 20-slot sound system — while keeping the stock **`Nintendo 3DS`** theme untouched.
 
 > **Disclaimer:** This is an unofficial community modification of [DS-Homebrew/TWiLightMenu](https://github.com/DS-Homebrew/TWiLightMenu), licensed under **GNU GPL v3.0** (`LICENSE`). No copyrighted Nintendo firmware, ROMs, box art, or audio files are included in this repository or its releases.
 
@@ -20,16 +20,16 @@ An unofficial **TWiLight Menu++** mod adding a standalone **`3DS Enhanced`** the
 *Both run **TWiLight Menu++ on Nintendo DSi / DSi XL** (not a 3DS console) — transforming the boring 1×1 DSi strip into an authentic Nintendo 3DS HOME Menu experience.*
 
 ## Features
-- **5×3 Sculpted 3D Grid + Smooth Edge Peek:**
-  - Authentic 3DS-style raised plastic keycaps (`box_full`, `box_empty`, `folder`, `folder_back` `↩`) and seafoam-mint pulsing cursor.
-  - Draws `col = -1..5` with symmetric `GRID3DS_ORIGIN_X = 20` (16 px left/right edge peek, zero pop-in) using 6 static `32×32` peek banks (`+3.0 KB` Bank A VRAM → `113.5 / 128.0 KB`).
-  - Dynamic rounded tray endcaps that stay seamlessly open while scrolling.
-- **3DS 9.0+ Seamless Top Bar:** Soft satin corner pills (`Home + Wrench` → `SELECT menu`; zoom pill placeholder) and clean pastel sticker icons.
+- **Zoomable 1–4 Row Sculpted Grid + 60 Games/Page:**
+  - Switch live between **`3×1`** (`64 px` 2× icons), **`4×2`** (`40 px`), default **`5×3`** (`32 px` 1×), and **`7×4`** (`22 px`) via the top-right **Zoom In / Zoom Out** pill with a smooth **10-frame ease-out morph** transition.
+  - Raised 3DS-style plastic keycaps (`box_full`, `box_empty`, `folder`), scaled seafoam-mint pulsing cursor, side scroll arrow tabs, and dynamic rounded tray endcaps (no `↩` back tile clutter — press **`B`** to go up a folder).
+  - **60 permanent `32×32` icon banks** + 1 animated `32×256` bank for the selected DSi-enhanced game (`~90 / 128 KB` Bank A VRAM, `~38 KB` headroom) — giving **locked 60 FPS 1:1 stylus swipe scrolling** across all 60 page items with zero border glitches.
+- **3DS 9.0+ Seamless Top Bar:** Soft satin corner pills (`Home + Wrench` → `SELECT menu`; top-right `Zoom In / Zoom Out`) and clean pastel shortcut icons.
 - **Context-Aware Bottom Bar:**
   - Valid game → **`Manual | Open`** (`Manual` opens per-game settings, same as `Y`).
-  - Folder / `↩` / no-Manual / empty slot → seamless full-width **`Open`** bar (0-VRAM glyph mask).
-- **Redesigned `SELECT menu` & Per-Game Settings:** Clean `drawDbox()`-backed modal cards with seafoam focus pills, custom pixel icons, slim scrollbar, and full D-pad + touch support.
-- **Smooth D-pad Hold on Real DSi Hardware:** Defers `updateBoxArt()` SD `access()` + PNG decode while D-pad is held (`6` frames after release) to eliminate real-hardware scroll stutter.
+  - Folder / no-Manual / empty slot → seamless full-width **`Open`** bar (0-VRAM glyph mask).
+- **Redesigned `SELECT menu` & Per-Game Settings:** Clean `drawDbox()`-backed modal cards with seafoam focus pills, custom pixel icons, slim scrollbar, and D-pad navigation (plus touch support on `SELECT menu`).
+- **Smooth Box-Art Fade-In & D-pad Hold:** Defers `updateBoxArt()` SD `access()` + PNG decode while D-pad is held (`15` frames / `~250 ms` after release), then fades in box art or a rounded top-screen preview card over 8 ease-out frames.
 - **Custom 20-Slot Audio System:** Loads optional user-supplied `sfx.bin` from the SD card and falls back cleanly to stock TWiLight Menu++ DSi SFX if missing.
 
 ## Installation (No Coding Required)
