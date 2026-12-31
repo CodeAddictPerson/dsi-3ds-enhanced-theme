@@ -151,10 +151,10 @@ static int cursor3DSDrawY = GRID3DS_ORIGIN_Y;
 
 static const Grid3DSLayout kGrid3DSLayouts[4] = {
 	// rows, cols, pitchX, pitchY, originX, originY, tileSize, iconSize, iconOff
-	{ 1, 3, 76, 76, 16, 58, 72, 64, 4 }, // 3x1 max zoom-in  (exact 2x 64x64 icons)
-	{ 2, 4, 56, 58, 19, 40, 50, 40, 5 }, // 4x2 large
+	{ 1, 3, 76, 76, 16, 58, 72, 56, 8 }, // 3x1 max zoom-in  (fits inside 61.2x57.6 inner face)
+	{ 2, 4, 56, 58, 19, 40, 50, 38, 6 }, // 4x2 large        (fits inside 42.5x40.0 inner face)
 	{ 3, 5, 44, 44, 20, 31, 40, 32, 4 }, // 5x3 default      (exact 1x 32x32 icons)
-	{ 4, 7, 32, 32, 18, 32, 28, 22, 3 }, // 7x4 compact      (40-bank direct)
+	{ 4, 7, 32, 32, 18, 32, 28, 20, 4 }, // 7x4 compact      (fits inside 23.8x22.4 inner face)
 };
 
 const Grid3DSLayout &grid3DSLayout() {
@@ -1702,11 +1702,24 @@ void vBlankHandler() {
 			const int curIconSize = zAnim ? ((rawIconSize + 1) & ~1) : rawIconSize;
 			const int curIconOff  = (curTileSize - curIconSize) / 2;
 			const s32 tileScale = (curTileSize * inttof32(1)) / 40;
-			const int tilePad = (2 * curTileSize) / 40;
+			// Anchor box_full/box_empty/folder inner flat-face center texel (22, 22) to (bx + ts/2, by + ts/2)
+			const int tilePad = ((22 * curTileSize + 20) / 40) - (curTileSize / 2);
 			const int tileSpriteSpan = curTileSize + tilePad;
 			auto drawTileBox = [&](int bx, int by, const glImage *spr) {
-				if (curTileSize == 40) glSprite(bx - 2, by - 2, GL_FLIP_NONE, spr);
-				else glSpriteScale(bx - tilePad, by - tilePad, tileScale, GL_FLIP_NONE, spr);
+				if (curTileSize == 40) {
+					glSprite(bx - 2, by - 2, GL_FLIP_NONE, spr);
+				} else {
+					// Use glSprite() under a scale matrix instead of glSpriteScale() so u2=64 (no 64/63 stretch)
+					glPushMatrix();
+					MATRIX_TRANSLATE = bx - tilePad;
+					MATRIX_TRANSLATE = by - tilePad;
+					MATRIX_TRANSLATE = 0;
+					MATRIX_SCALE = tileScale;
+					MATRIX_SCALE = tileScale;
+					MATRIX_SCALE = 1 << 12;
+					glSprite(0, 0, GL_FLIP_NONE, spr);
+					glPopMatrix(1);
+				}
 			};
 
 			// Dynamic scrollable tray endcaps:

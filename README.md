@@ -21,7 +21,7 @@ An unofficial **TWiLight Menu++** mod adding a standalone **`3DS Enhanced`** the
 
 ## Features
 - **Zoomable 1–4 Row Sculpted Grid + 60 Games/Page:**
-  - Switch live between **`3×1`** (`64 px` 2× icons), **`4×2`** (`40 px`), default **`5×3`** (`32 px` 1×), and **`7×4`** (`22 px`) via the top-right **Zoom In / Zoom Out** pill with a smooth **10-frame ease-out morph** transition.
+  - Switch live between **`3×1`** (`56 px`), **`4×2`** (`38 px`), default **`5×3`** (`32 px` 1×), and **`7×4`** (`20 px`) via the top-right **Zoom In / Zoom Out** pill with a smooth **10-frame ease-out morph** transition and symmetric pixel borders.
   - Raised 3DS-style plastic keycaps (`box_full`, `box_empty`, `folder`), scaled seafoam-mint pulsing cursor, side scroll arrow tabs, and dynamic rounded tray endcaps (no `↩` back tile clutter — press **`B`** to go up a folder).
   - **60 permanent `32×32` icon banks** + 1 animated `32×256` bank for the selected DSi-enhanced game (`~88 / 128 KB` Bank A VRAM, `~40 KB` headroom) — giving **locked 60 FPS 1:1 stylus swipe scrolling** across all 60 page items with zero border glitches, and remembers your preferred zoom level (`GRID_ROWS`).
 - **3DS 9.0+ Seamless Top Bar:** Soft satin corner pills (`Home + Wrench` → `SELECT menu`; top-right `Zoom In / Zoom Out` with distinct pitch clicks) and clean pastel shortcut icons.

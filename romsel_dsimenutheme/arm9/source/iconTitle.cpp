@@ -492,15 +492,66 @@ void drawIcon(int Xpos, int Ypos, int num) {
 	}
 }
 
+static void drawIconQuadScaled3DS(int x, int y, int sizePx, int flipmode, const glImage *spr) {
+	if (!spr || sizePx <= 0)
+		return;
+	if (sizePx == 32) {
+		glSprite(x, y, flipmode, spr);
+		return;
+	}
+	// libnds glSpriteScale() sets u2 = width - 1 and v2 = height - 1, dropping texel 30 & 31
+	// on downscale (e.g. 7x4 22px, cutting off right/bottom borders) and texel 31 on upscale (40px/64px).
+	// Draw the quad with exact 12.4 fixed-point texcoords while keeping gCurrentTexture in sync.
+	extern int gCurrentTexture;
+	if (spr->textureID != gCurrentTexture) {
+		glBindTexture(GL_TEXTURE_2D, spr->textureID);
+		gCurrentTexture = spr->textureID;
+	}
+	const int uBase = spr->u_off * 16;
+	const int vBase = spr->v_off * 16;
+	// Choose symmetric 12.4 fixed-point UV bounds so all 4 icon borders keep identical pixel thickness
+	// across every zoom level (20/22px: 1px edges, 36-40px: 1px edges, 54-64px: 2px edges).
+	int uLo = 0;
+	int uHi = 32 * 16;
+	if (sizePx < 32 && sizePx > 1) {
+		uLo = 8; // 0.50 texel
+		uHi = uLo + ((500 - uLo) * sizePx) / (sizePx - 1);
+	} else if (sizePx > 32 && sizePx <= 48) {
+		uLo = (sizePx - 32) / 2;
+		uHi = 513 - uLo;
+	} else if (sizePx > 48 && sizePx < 64) {
+		uLo = 0;
+		uHi = 512 + ((64 - sizePx) * 4) / 10;
+	}
+	const int flipHi = 31 * 16 + 12; // 31.75: safe upper bound when flipped
+	const int u1 = uBase + ((flipmode & GL_FLIP_H) ? flipHi : uLo);
+	const int u2 = uBase + ((flipmode & GL_FLIP_H) ? uLo : uHi);
+	const int v1 = vBase + ((flipmode & GL_FLIP_V) ? flipHi : uLo);
+	const int v2 = vBase + ((flipmode & GL_FLIP_V) ? uLo : uHi);
+
+	glPushMatrix();
+	MATRIX_TRANSLATE = x;
+	MATRIX_TRANSLATE = y;
+	MATRIX_TRANSLATE = 1; // sit 1 depth unit in front of the tile keycap drawn immediately before
+	glBegin(GL_QUADS);
+		GFX_TEX_COORD = ((u32)(u16)v1 << 16) | (u16)u1;
+		GFX_VERTEX_XY = (0 << 16) | 0;
+		GFX_TEX_COORD = ((u32)(u16)v2 << 16) | (u16)u1;
+		GFX_VERTEX_XY = ((u32)(u16)sizePx << 16) | 0;
+		GFX_TEX_COORD = ((u32)(u16)v2 << 16) | (u16)u2;
+		GFX_VERTEX_XY = ((u32)(u16)sizePx << 16) | (u16)sizePx;
+		GFX_TEX_COORD = ((u32)(u16)v1 << 16) | (u16)u2;
+		GFX_VERTEX_XY = (0 << 16) | (u16)sizePx;
+	glEnd();
+	glPopMatrix(1);
+}
+
 void drawIconScaled(int Xpos, int Ypos, int num, int sizePx) {
-	const s32 scale = (sizePx * inttof32(1)) / 32;
 	if (num == -1) {
-		if (sizePx == 32) glSprite(Xpos, Ypos, bannerFlip[MOVING_APP_SLOT], &getIcon(ICON_MOVING_BANK)[bnriconframenumY[MOVING_APP_SLOT]]);
-		else glSpriteScale(Xpos, Ypos, scale, bannerFlip[MOVING_APP_SLOT], &getIcon(ICON_MOVING_BANK)[bnriconframenumY[MOVING_APP_SLOT]]);
+		drawIconQuadScaled3DS(Xpos, Ypos, sizePx, bannerFlip[MOVING_APP_SLOT], &getIcon(ICON_MOVING_BANK)[bnriconframenumY[MOVING_APP_SLOT]]);
 		if (bnriconPalLine[MOVING_APP_SLOT] != bnriconPalLoaded[MOVING_APP_SLOT]) bnriconPalLoaded[MOVING_APP_SLOT] = -1;
 	} else {
-		if (sizePx == 32) glSprite(Xpos, Ypos, bannerFlip[num], &getIcon(ICON_GRID_BANK(num))[bnriconframenumY[num]]);
-		else glSpriteScale(Xpos, Ypos, scale, bannerFlip[num], &getIcon(ICON_GRID_BANK(num))[bnriconframenumY[num]]);
+		drawIconQuadScaled3DS(Xpos, Ypos, sizePx, bannerFlip[num], &getIcon(ICON_GRID_BANK(num))[bnriconframenumY[num]]);
 		if (bnriconPalLine[num] != bnriconPalLoaded[num]) bnriconPalLoaded[num] = -1;
 	}
 }
@@ -516,11 +567,7 @@ void drawIconPeekScaled(int Xpos, int Ypos, int listPos, int peekIdx, int sizePx
 	const glImage *img = getPeekIcon(peekIdx);
 	if (!img)
 		return;
-	if (sizePx == 32) {
-		glSprite(Xpos, Ypos, bannerFlip[listPos], &img[0]);
-	} else {
-		glSpriteScale(Xpos, Ypos, (sizePx * inttof32(1)) / 32, bannerFlip[listPos], &img[0]);
-	}
+	drawIconQuadScaled3DS(Xpos, Ypos, sizePx, bannerFlip[listPos], &img[0]);
 }
 
 // Direct 60-bank icon draw for 3DS Enhanced (pos 0..59 permanently mapped across all 1..4 rows).
@@ -544,11 +591,7 @@ void drawIconDirectScaled(int Xpos, int Ypos, int listPos, int sizePx) {
 	}
 	if (!img)
 		return;
-	if (sizePx == 32) {
-		glSprite(Xpos, Ypos, bannerFlip[listPos], &img[frame]);
-	} else {
-		glSpriteScale(Xpos, Ypos, (sizePx * inttof32(1)) / 32, bannerFlip[listPos], &img[frame]);
-	}
+	drawIconQuadScaled3DS(Xpos, Ypos, sizePx, bannerFlip[listPos], &img[frame]);
 }
 
 void loadDeferredIconPalettes() {

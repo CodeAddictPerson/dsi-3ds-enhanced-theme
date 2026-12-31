@@ -2,6 +2,18 @@
 
 All notable changes to **dsi-3ds-enhanced-theme** are documented in this file.
 
+## [v1.0.8] — 2026-12-31
+
+Visual accuracy & pixel-symmetry polish release for the **3DS Enhanced** theme (`THEME = 7`), fixing cropped icon borders, asymmetric edge scaling, and tile keycap centering across all zoom levels.
+
+### Fixed
+- **Clipped right/bottom icon borders when scaling (`iconTitle.cpp`):**
+  - Replaced `libnds` `glSpriteScale()` (`u2 = width - 1`, which dropped texels 30–31 on downscale and texel 31 on upscale) with `drawIconQuadScaled3DS()` using exact 12.4 fixed-point UV bounds while keeping `gCurrentTexture` in sync.
+  - Added symmetric UV bounds so all 4 icon borders keep identical pixel thickness at every zoom level (`20 px`: 1 px edges, `38 px`: 1 px edges, `56 px`: 2 px edges).
+- **Exact keycap centering across `1–4` rows (`graphics.cpp`):**
+  - Replaced `glSpriteScale()` inside `drawTileBox()` with `glSprite()` under a scale matrix (`u2 = 64`, no `64/63` stretch) anchored to `box_full.grf` / `box_empty.grf` / `folder.grf`'s real inner flat-face center `(22, 22)`.
+  - Tuned icon sizes to fit cleanly inside each sculpted keycap's `34×32` inner recess with balanced margins and zero bevel overlap: `3×1` (`56 px`, `iconOff = 8`), `4×2` (`38 px`, `iconOff = 6`), `5×3` (`32 px`, `iconOff = 4` exact 1:1), `7×4` (`20 px`, `iconOff = 4`).
+
 ## [v1.0.7] — 2026-12-31
 
 Responsiveness & box-art loading release eliminating swallowed/doubled D-pad taps during SD cover decoding and speeding up top-screen cover appearance.
