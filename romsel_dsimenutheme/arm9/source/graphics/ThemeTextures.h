@@ -129,7 +129,6 @@ private:
 	void loadBoxfullImage(const Texture& tex);
 	void loadBoxemptyImage(const Texture& tex);
 	void loadFolderImage(const Texture& tex);
-	void loadFolderBackImage(const Texture& tex);
 	void loadArrowTabImage(const Texture& tex);
 	void loadCornerButtonImage(const Texture& tex, int arraysize,
 											int sprW, int sprH);
@@ -172,7 +171,6 @@ public:
 	const glImage *boxfullImage() { return _boxfullImage.get(); }
 	const glImage *boxemptyImage() { return _boxemptyImage.get(); }
 	const glImage *folderImage() { return _folderImage.get(); }
-	const glImage *folderBackImage() { return _folderBackImage.get(); }
 	const glImage *arrowTabImage() { return _arrowTabImage.get(); }
 	const glImage *cornerButtonImage() { return _cornerButtonImage.get(); }
 	const glImage *smallCartImage() { return _smallCartImage.get(); }
@@ -291,7 +289,6 @@ private:
 	unique_ptr<glImage[]> _boxfullImage;
 	unique_ptr<glImage[]> _boxemptyImage;
 	unique_ptr<glImage[]> _folderImage;
-	unique_ptr<glImage[]> _folderBackImage;
 	unique_ptr<glImage[]> _arrowTabImage;
 	unique_ptr<glImage[]> _cornerButtonImage;
 	unique_ptr<glImage[]> _smallCartImage;
@@ -306,7 +303,6 @@ private:
 	unique_ptr<Texture> _cornerButtonTexture;
 	unique_ptr<Texture> _dialogBoxTexture;
 	unique_ptr<Texture> _folderTexture;
-	unique_ptr<Texture> _folderBackTexture;
 	unique_ptr<Texture> _arrowTabTexture;
 	unique_ptr<Texture> _launchDotTexture;
 	unique_ptr<Texture> _movingArrowTexture;
@@ -387,7 +383,6 @@ private:
 	int boxfullTexID;
 	int boxemptyTexID;
 	int folderTexID;
-	int folderBackTexID;
 	int arrowTabTexID;
 	int cornerButtonTexID;
 	int smallCartTexID;

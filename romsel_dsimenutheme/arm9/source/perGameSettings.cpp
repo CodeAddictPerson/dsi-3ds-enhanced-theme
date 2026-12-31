@@ -467,6 +467,8 @@ void remapButtons (void) {
 	int pressed = 0, held = 0;
 	int firstShown = 0;
 	int remapButtons_cursorPosition = 0;
+	const bool is3DSEnh = ms().is3DSEnhanced();
+	if (is3DSEnh) snd().playDialogOpen();
 	Alignment startAlign = ms().rtl() ? Alignment::right : Alignment::left;
 	Alignment endAlign = ms().rtl() ? Alignment::left : Alignment::right;
 	int perGameOpStartXpos = ms().rtl() ? 256 - 24 : 24;
@@ -474,6 +476,7 @@ void remapButtons (void) {
 
 	while (1) {
 		int perGameOpYpos = (ms().theme==5 ? 80 : 68);
+		const int listTopY = perGameOpYpos;
 
 		clearText();
 		printLarge(false, 20, 30, STR_REMAP_BUTTONS, Alignment::center, FontPalette::dialog);
@@ -489,13 +492,29 @@ void remapButtons (void) {
 
 		updateText(false);
 
+		touchPosition touch;
 		do {
 			scanKeys();
 			pressed = keysDown();
 			held = keysDownRepeat();
+			if (pressed & KEY_TOUCH) {
+				touchRead(&touch);
+				break;
+			}
 			updateBoxArt();
 			bgOperations(true);
 		} while (!held);
+
+		if (pressed & KEY_TOUCH) {
+			if (touch.py >= 152 || touch.px < 16 || touch.px > 240 || touch.py < 12) {
+				pressed |= KEY_B;
+			} else if (touch.py >= listTopY && touch.py < listTopY + 6 * 14) {
+				const int v = (touch.py - listTopY) / 14;
+				remapButtons_cursorPosition = std::clamp(firstShown + v, 0, 11);
+				if (touch.px < 128) held |= KEY_LEFT;
+				else held |= KEY_RIGHT;
+			}
+		}
 
 		if (held & KEY_UP) {
 			snd().playSelect();
@@ -521,12 +540,17 @@ void remapButtons (void) {
 		if (held & KEY_LEFT) {
 			perGameSettings_remappedKeys[remapButtons_cursorPosition]--;
 			if (perGameSettings_remappedKeys[remapButtons_cursorPosition] < 0) perGameSettings_remappedKeys[remapButtons_cursorPosition] = 11;
+			if (is3DSEnh) snd().playValueChange();
+			else snd().playSelect();
 		} else if ((pressed & KEY_A) || (held & KEY_RIGHT)) {
 			perGameSettings_remappedKeys[remapButtons_cursorPosition]++;
 			if (perGameSettings_remappedKeys[remapButtons_cursorPosition] > 11) perGameSettings_remappedKeys[remapButtons_cursorPosition] = 0;
+			if (is3DSEnh) snd().playValueChange();
+			else snd().playSelect();
 		}
 		if (pressed & KEY_B) {
-			snd().playBack();
+			if (is3DSEnh) snd().playDialogClose();
+			else snd().playBack();
 			break;
 		}
 	}
@@ -969,6 +993,7 @@ void perGameSettings (std::string filename, bool* dsiBinariesFound, bool* dsiBin
 	const int visibleOps = is3DSEnh ? 3 : 4;
 	if (is3DSEnh) {
 		snd().playDialogOpen();
+		snd().setBgmDucked(true);
 		perGame3DSActive = true;
 		perGame3DSTotal = showPerGameSettings ? (perGameOps + 1) : 0;
 		perGame3DSFirst = firstPerGameOpShown;
@@ -1264,13 +1289,49 @@ void perGameSettings (std::string filename, bool* dsiBinariesFound, bool* dsiBin
 			printSmall(false, filenameXpos, is3DSEnh ? 161 : botRowY, showCheats ? STR_X_CHEATS_B_BACK : STR_B_BACK, Alignment::right, FontPalette::dialog);
 		}
 		updateText(false);
+		touchPosition touch;
 		do {
 			scanKeys();
 			pressed = keysDown();
 			held = keysDownRepeat();
+			if (is3DSEnh && (pressed & KEY_TOUCH)) {
+				touchRead(&touch);
+				break;
+			}
 			updateBoxArt();
 			bgOperations(true);
 		} while (!held);
+
+		if (is3DSEnh && (pressed & KEY_TOUCH)) {
+			const int rowRight = show3DSScroll ? 224 : 228;
+			if (touch.px < 18 || touch.px > 237 || touch.py < 12 || touch.py > 178) {
+				pressed |= KEY_B;
+			} else if (touch.py >= 156) {
+				if (showCheats && touch.px >= 95 && touch.px < 160) pressed |= KEY_X;
+				else pressed |= KEY_B;
+			} else if (show3DSScroll && touch.px >= 225 && touch.px <= 236 && touch.py >= 79 && touch.py <= 145) {
+				if (touch.py < 112) held |= KEY_UP;
+				else held |= KEY_DOWN;
+			} else if (showPerGameSettings && touch.px >= 24 && touch.px <= rowRight && touch.py >= 79 && touch.py < 79 + 3 * 23) {
+				const int v = (touch.py - 79) / 23;
+				const int hitIdx = firstPerGameOpShown + v;
+				if (hitIdx <= perGameOps && perGameOp[hitIdx] != -1) {
+					const bool alreadyFocused = (hitIdx == perGameSettings_cursorPosition);
+					const int op = perGameOp[hitIdx];
+					const bool isAction = (op == 9 || op == 15 || op == 18);
+					perGameSettings_cursorPosition = hitIdx;
+					if (isAction) {
+						pressed |= KEY_A;
+						held |= KEY_A;
+					} else if (alreadyFocused) {
+						if (touch.px < 130) held |= KEY_LEFT;
+						else { pressed |= KEY_A; held |= KEY_RIGHT; }
+					} else {
+						snd().playSelect();
+					}
+				}
+			}
+		}
 
 		if (!showPerGameSettings) {
 			if ((pressed & KEY_A) || (pressed & KEY_B)) {
@@ -1586,6 +1647,7 @@ void perGameSettings (std::string filename, bool* dsiBinariesFound, bool* dsiBin
 		}
 	}
 	perGame3DSActive = false;
+	if (is3DSEnh) snd().setBgmDucked(false);
 	showdialogbox = false;
 	if (ms().theme == TWLSettings::EThemeHBL) {
 		displayGameIcons = true;

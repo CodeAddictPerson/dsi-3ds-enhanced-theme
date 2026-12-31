@@ -44,6 +44,8 @@ class SoundControl {
         mm_sfxhand playUiBtn(u8 panning = 128);
         mm_sfxhand playPageSwitch(u8 panning = 128);
         mm_sfxhand playValueChange(u8 panning = 128);
+        mm_sfxhand playZoom(bool zoomIn, u8 panning = 128);
+        void setBgmDucked(bool ducked);
         void setSfxEnabled(bool enabled) { sfxEnabled = enabled; }
         bool isSfxEnabled() const { return sfxEnabled; }
 

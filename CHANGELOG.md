@@ -2,6 +2,32 @@
 
 All notable changes to **dsi-3ds-enhanced-theme** are documented in this file.
 
+## [v1.0.6] — 2026-12-31
+
+Bugfix & polish release fixing wrong preview-card icons for slots `15–59` on `1–3`-row views, adding clean preview-card titles, non-blocking browsing, zoom persistence, audio polish, and stylus touch support inside per-game settings.
+
+### Fixed
+- **Wrong top-screen preview icon for slots `15–59` on `1–3`-row views (`iconTitle.cpp`):** `getIconPixelsForPreview()` now reads all 60 permanent icon banks across every zoom level (`1–4` rows) instead of falling back to `pos % 15` on `1–3` rows.
+- **Raw filename on top-screen preview card (`iconTitle.h/.cpp`, `fileBrowse.cpp`):** added `getPreviewTitleUtf8()` so fallback preview cards display the clean banner title instead of raw ROM filenames like `1164 - MegaMan ZX (E)(XenoP)`.
+- **Non-blocking box art & ROM checks (`fileBrowse.cpp`):**
+  - Main input loop now breaks immediately on any navigation/action press before running `updateBoxArt()` or `infoCheckTimer`.
+  - Deferred SD box-art lookups for `KEY_TOUCH`, `KEY_L`, and `KEY_R` as well as D-pad, and added live `keysCurrent()` abort checks before each `access()` call (never swallowing `keysDown()` edge taps).
+- **Oversized custom `sfx.bin` safety fix (`sound.cpp`):** strictly clamped `fread()` to `min(sfxDataSize, 0x7D000)` (500 KB maxmod limit).
+- **Control & UI polish (`fileBrowse.cpp`, `graphics.cpp`, `ThemeTextures.h/.cpp`, `iconHandler.h/.cpp`):**
+  - Reclaimed **`+2.0 KB` Bank A VRAM** by removing unused `folder_back.grf` (**`~88.0 / 128.0 KB`**, **`~40 KB`** headroom) and cleaned up dead `setIconZoomMode()` / 5-step swap code.
+  - Dynamic drag-and-drop centering offset (`L.tileSize / 2 + tilePad`) across all `1–4` zoom levels.
+  - `SELECT menu` now skips disabled pills on initial focus and D-pad wrap-around; guarded `resumeRotatingCubesVideo()` when no cubes video is loaded.
+  - Pressing `B` at filesystem root safely plays `playWrong()` instead of calling `chdir("..")`.
+  - Kept `CURPOS` inside the visible viewport while stylus-swiping so the bottom `Manual | Open` bar always matches a visible tile; stopped cancelling `zoomAnimActive` on cursor move.
+
+### Added
+- **Persistent zoom level (`fileBrowse.cpp`):** saves and restores `[3DS_THEME] GRID_ROWS` (`1–4`) in `settings.ini`.
+- **Touch support in `perGameSettings()` & `remapButtons()` (`perGameSettings.cpp`):** tap pill rows to focus/adjust values (left = decrement, right = increment), tap scrollbar, tap Cheats footer area (`X`), or tap footer / outside card to close (`B`).
+- **Audio & tactile polish (`streamingaudio.c`, `sound.h/.cpp`, `fileBrowse.cpp`, `perGameSettings.cpp`):**
+  - Distinct **Zoom In** (higher pitch, `rate 1160`) vs **Zoom Out** (softer lower pitch, `rate 880`) clicks via `playZoom()`.
+  - Gentle **BGM ducking** (~37% volume fade) while `SELECT menu` or `perGameSettings` is open.
+  - Stereo `playUiBtn()` hooks on side scroll arrow tabs (`70` / `185`) plus dialog open/close and `playValueChange()` cues in `remapButtons()`.
+
 ## [v1.0.5] — 2026-12-26
 
 Performance & smoothness release giving **all 4 zoom levels (`1–4` rows)** true locked 60 FPS stylus scrolling across all 60 games on a page, with zero swaps, zero clamps, and zero border glitches.

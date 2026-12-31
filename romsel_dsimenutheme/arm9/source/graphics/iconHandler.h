@@ -31,7 +31,6 @@
 #define IS_ZOOM_BANK_IDX(i) ((i) >= ICON_ZOOM_BASE && (i) < ICON_ZOOM_BASE + ICON_ZOOM_BANKS)
 
 extern bool zoomBanksReady;
-bool setIconZoomMode(bool direct40);
 
 // Max entries per page (60 for 3DS Enhanced, 40 for all stock themes).
 // Cache arrays are sized PAGE_ARRAY_SIZE to leave room for MOVING_APP_SLOT.

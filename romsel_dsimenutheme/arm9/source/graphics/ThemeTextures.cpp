@@ -99,7 +99,7 @@ uint boxArtWidth = 0, boxArtHeight = 0;
 ThemeTextures::ThemeTextures()
     : bubbleTexID(0), bipsTexID(0), scrollwindowTexID(0), buttonarrowTexID(0),
       movingarrowTexID(0), launchdotTexID(0), startTexID(0), startbrdTexID(0), settingsTexID(0), manualTexID(0), braceTexID(0),
-      boxfullTexID(0), boxemptyTexID(0), folderTexID(0), folderBackTexID(0), arrowTabTexID(0), cornerButtonTexID(0), smallCartTexID(0), smallCartFallbackTexID(0), progressTexID(0),
+      boxfullTexID(0), boxemptyTexID(0), folderTexID(0), arrowTabTexID(0), cornerButtonTexID(0), smallCartTexID(0), smallCartFallbackTexID(0), progressTexID(0),
       dialogboxTexID(0), wirelessiconTexID(0), _cachedVolumeLevel(-1), _cachedBatteryLevel(-1), _profileNameLoaded(false) {
 	// Overallocation, but thats fine,
 	// 0: Top, 1: Bottom, 2: Bottom Bubble, 3: Moving, 4: MovingLeft, 5: MovingRight
@@ -176,10 +176,6 @@ void ThemeTextures::loadFolderImage(const Texture &tex) {
 
 void ThemeTextures::loadArrowTabImage(const Texture &tex) {
 	_arrowTabImage = std::move(loadTexture(&arrowTabTexID, tex, 1, 32, 64, GL_RGB16));
-}
-
-void ThemeTextures::loadFolderBackImage(const Texture &tex) {
-	_folderBackImage = std::move(loadTexture(&folderBackTexID, tex, (64 / 16) * (64 / 16), 64, 64, GL_RGB16));
 }
 
 void ThemeTextures::loadCornerButtonImage(const Texture &tex, int arraysize, int sprW, int sprH) {
@@ -448,7 +444,6 @@ void ThemeTextures::load3DSTheme() {
 	_boxEmptyTexture = std::make_unique<Texture>(TFN_GRF_BOX_EMPTY, TFN_FALLBACK_GRF_BOX_EMPTY);
 	_folderTexture = std::make_unique<Texture>(TFN_GRF_FOLDER, TFN_FALLBACK_GRF_FOLDER);
 	if (ms().is3DSEnhanced()) {
-		_folderBackTexture = std::make_unique<Texture>(TFN_GRF_FOLDER_BACK, TFN_FALLBACK_GRF_FOLDER_BACK);
 		_arrowTabTexture = std::make_unique<Texture>(TFN_GRF_ARROW_TAB, TFN_FALLBACK_GRF_ARROW_TAB);
 	}
 	_progressTexture = std::make_unique<Texture>(TFN_GRF_PROGRESS, TFN_FALLBACK_GRF_PROGRESS);
@@ -467,7 +462,6 @@ void ThemeTextures::load3DSTheme() {
 	loadBoxemptyImage(*_boxEmptyTexture);
 	loadFolderImage(*_folderTexture);
 	if (ms().is3DSEnhanced()) {
-		loadFolderBackImage(*_folderBackTexture);
 		loadArrowTabImage(*_arrowTabTexture);
 	}
 

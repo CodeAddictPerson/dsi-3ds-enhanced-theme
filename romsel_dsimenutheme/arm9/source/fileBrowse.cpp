@@ -522,155 +522,12 @@ void displayNowLoading(void) {
 // window again, which is what left the leftmost box rendering another entry's
 // icon.
 //
-// 5-step GPU-fenced "park-in-peek" column swap for 3DS Enhanced 1..3-row views.
-// Guarantees zero 1-frame wrong-icon flashes on real DS/DSi 3D hardware because
-// MAIN banks are NEVER overwritten while any active or latched 3D command list
-// still references them, and PEEK banks are only overwritten while off-screen.
-struct Grid3DSSwapState {
-	int phase;     // 0=idle, 1=waitOffEdge+stageDepartPeek, 2=fenceMainFree, 3=stageArriveMain, 4=fencePeekFree, 5=stageNewPeek
-	int dir;       // +1 (right) or -1 (left)
-	int fromCol;
-	int toCol;
-	int queuedCol; // latest requested destination column (-1 = none)
-	bool departStaged;
-};
-static Grid3DSSwapState swap3DS = { 0, 0, 0, 0, -1, false };
-
 static inline void cancelGrid3DSSwap() {
-	swap3DS = { 0, 0, 0, 0, -1, false };
-	swapOverrideSide3DS = 0;
-	swapGpuFence3DS = 0;
-	swapEaseTargetCol3DS = -1;
-	swapActiveDir3DS = 0;
 	pendingScrollCol3DS = -1;
 }
 
-static inline int grid3DSPeekExitOffset(const Grid3DSLayout &L, int dir) {
-	const int tilePad = (2 * L.tileSize) / 40;
-	if (dir > 0)
-		return std::max(0, L.originX + L.tileSize + tilePad - L.pitchX);
-	return std::max(0, SCREEN_WIDTH - (L.originX + L.cols * L.pitchX - tilePad));
-}
-
-static void stageGrid3DSColumnToMain(const std::vector<DirEntry> &entries, int col) {
-	const Grid3DSLayout &L = grid3DSLayout();
-	setIconStagingBusy(true);
-	for (int row = 0; row < L.rows; row++) {
-		const int pos = col * L.rows + row;
-		const int idx = pos + PAGENUM * pageItems();
-		if (pos >= 0 && pos <= pageLastIdx() && idx < file_count && idx < (int)entries.size()) {
-			iconUpdate(entries[idx].isDirectory, entries[idx].name.c_str(), pos);
-		}
-	}
-	setIconStagingBusy(false);
-}
-
-static void stageGrid3DSColumnToPeek(const std::vector<DirEntry> &entries, int col, bool leftSide) {
-	const Grid3DSLayout &L = grid3DSLayout();
-	if (col < 0)
-		return;
-	setIconStagingBusy(true);
-	for (int row = 0; row < L.rows; row++) {
-		const int pos = col * L.rows + row;
-		const int idx = pos + PAGENUM * pageItems();
-		if (pos >= 0 && pos <= pageLastIdx() && idx < file_count && idx < (int)entries.size()) {
-			const int bank = leftSide ? ICON_PEEK_LEFT_BANK(row) : ICON_PEEK_RIGHT_BANK(row);
-			iconUpdatePeek(entries[idx].isDirectory, entries[idx].name.c_str(), pos, bank);
-		}
-	}
-	setIconStagingBusy(false);
-}
-
 static inline int effectiveScrollCol3DS(int dev) {
-	if (swap3DS.phase != 0 && swap3DS.queuedCol >= 0)
-		return swap3DS.queuedCol;
-	return (pendingScrollCol3DS >= 0) ? pendingScrollCol3DS : grid3DSScrollCol[dev];
-}
-
-static void tickGrid3DSSwap(const std::vector<DirEntry> &entries) {
-	if (!ms().is3DSEnhanced())
-		return;
-	const Grid3DSLayout &L = grid3DSLayout();
-	const int dev = ms().secondaryDevice;
-	if (L.rows >= 4) {
-		cancelGrid3DSSwap();
-		return;
-	}
-	if (swap3DS.phase == 0)
-		return;
-
-	// Loop allows zero-cost transitions when a step finishes immediately (e.g. empty peek col).
-	for (int iter = 0; iter < 4; iter++) {
-		if (swap3DS.phase == 1) {
-			if (!swap3DS.departStaged) {
-				// Ensure the peek slot we are about to overwrite is completely off-screen.
-				const int sp = grid3DSScrollPx[dev];
-				const int offEdge = grid3DSPeekExitOffset(L, swap3DS.dir);
-				const bool peekOffScreen = (swap3DS.dir > 0)
-					? (swap3DS.fromCol == 0 || sp >= swap3DS.fromCol * L.pitchX + offEdge)
-					: (swap3DS.fromCol + L.cols > grid3DSMaxScrollCol(last_used_box) + L.cols - 1 || sp <= swap3DS.fromCol * L.pitchX - offEdge);
-				if (!peekOffScreen)
-					return;
-				const int departCol = (swap3DS.dir > 0) ? swap3DS.fromCol : (swap3DS.fromCol + L.cols - 1);
-				stageGrid3DSColumnToPeek(entries, departCol, swap3DS.dir > 0);
-				swap3DS.departStaged = true;
-			}
-			if (hasPendingIconUpdates())
-				return;
-			// Step 2: render departing column from PEEK, then wait 2 vblanks so the 3D engine retires MAIN.
-			swapOverrideSide3DS = swap3DS.dir;
-			swapGpuFence3DS = 2;
-			swap3DS.phase = 2;
-			return;
-		} else if (swap3DS.phase == 2) {
-			if (swapGpuFence3DS > 0)
-				return;
-			// Step 3: MAIN bank for departing column is now 100% unreferenced — upload arriving column safely.
-			const int arriveCol = (swap3DS.dir > 0) ? (swap3DS.fromCol + L.cols) : swap3DS.toCol;
-			stageGrid3DSColumnToMain(entries, arriveCol);
-			swap3DS.phase = 3;
-			if (hasPendingIconUpdates())
-				return;
-		} else if (swap3DS.phase == 3) {
-			if (hasPendingIconUpdates())
-				return;
-			// Step 4: commit new scroll column (arriving reads MAIN, departing reads PEEK) & retire old PEEK side.
-			grid3DSScrollCol[dev] = swap3DS.toCol;
-			swapOverrideSide3DS = 0;
-			swapActiveDir3DS = 0;
-			swapGpuFence3DS = 2;
-			swap3DS.phase = 4;
-			return;
-		} else if (swap3DS.phase == 4) {
-			if (swapGpuFence3DS > 0)
-				return;
-			// Step 5: old PEEK side is now 100% off-screen & unreferenced — prefetch next outer column.
-			const int newPeekCol = (swap3DS.dir > 0) ? (swap3DS.toCol + L.cols) : (swap3DS.toCol - 1);
-			stageGrid3DSColumnToPeek(entries, newPeekCol, swap3DS.dir < 0);
-			swap3DS.phase = 5;
-			if (hasPendingIconUpdates())
-				return;
-		} else if (swap3DS.phase == 5) {
-			if (hasPendingIconUpdates())
-				return;
-			const int nextQueued = swap3DS.queuedCol;
-			const int curCol = grid3DSScrollCol[dev];
-			if (nextQueued >= 0 && nextQueued != curCol) {
-				const int dir = (nextQueued > curCol) ? 1 : -1;
-				swap3DS.phase = 1;
-				swap3DS.dir = dir;
-				swap3DS.fromCol = curCol;
-				swap3DS.toCol = curCol + dir;
-				swap3DS.queuedCol = nextQueued;
-				swap3DS.departStaged = false;
-				swapActiveDir3DS = dir;
-				swapEaseTargetCol3DS = nextQueued;
-				continue;
-			}
-			cancelGrid3DSSwap();
-			return;
-		}
-	}
+	return grid3DSScrollCol[dev];
 }
 
 static inline int calcGrid3DSScrollCol(int curPos, int lastUsedBox, int curScroll) {
@@ -725,6 +582,8 @@ static void refreshGrid3DSWindowDelta(const std::vector<DirEntry> &entries, int 
 	grid3DSScrollCol[dev] = std::clamp(newCol, 0, maxCol);
 }
 
+static void save3DSHomeSettings();
+
 static void setGrid3DSRows(int newRows, const std::vector<DirEntry> &entries) {
 	(void)entries;
 	const int maxRows = zoomBanksReady ? 4 : 3;
@@ -738,8 +597,9 @@ static void setGrid3DSRows(int newRows, const std::vector<DirEntry> &entries) {
 	zoomAnimFromScrollCol = grid3DSScrollCol[dev];
 	zoomAnimFromScrollPx = grid3DSScrollPx[dev];
 	zoomAnimActive = false;
-	snd().playUiBtn();
+	snd().playZoom(clamped < grid3DSRows);
 	grid3DSRows = clamped;
+	save3DSHomeSettings();
 	cancelGrid3DSSwap();
 	const Grid3DSLayout &L = grid3DSLayout();
 	grid3DSEnsureVisible(CURPOS, last_used_box);
@@ -776,7 +636,6 @@ static void move3DSCursor(int newPos, const std::vector<DirEntry> &entries) {
 	bannerTextShown = false;
 	edgeBumpSoundPlayed = false;
 	boxArtDelay3DS = 0;
-	zoomAnimActive = false;
 
 	if (boxArtLoaded) {
 		if (!rocketVideo_topVisible || (ms().is3DSEnhanced() && !rotatingCubesLoaded))
@@ -993,10 +852,11 @@ void updateBoxArt(void) {
 	if (boxArtLoaded) return;
 	if (!ms().is3DSEnhanced() && !ms().showBoxArt) return;
 
-	// While holding or rapidly tapping D-pad on real DSi hardware, defer SD boxart
-	// access()/PNG decode until paused for ~250 ms so taps are never swallowed.
+	// While holding D-pad, stylus, or shoulders (or on any queued press), defer SD
+	// boxart access()/decode until paused for ~250 ms so browsing never feels blocked.
 	if (ms().is3DSEnhanced()) {
-		if (keysHeld() & (KEY_LEFT | KEY_RIGHT | KEY_UP | KEY_DOWN)) {
+		if ((keysHeld() & (KEY_LEFT | KEY_RIGHT | KEY_UP | KEY_DOWN | KEY_TOUCH | KEY_L | KEY_R))
+				|| (keysDown() & (KEY_LEFT | KEY_RIGHT | KEY_UP | KEY_DOWN | KEY_TOUCH | KEY_L | KEY_R | KEY_A | KEY_B | KEY_X | KEY_Y | KEY_SELECT))) {
 			boxArtDelay3DS = 0;
 			return;
 		}
@@ -1011,20 +871,30 @@ void updateBoxArt(void) {
 		clearBoxArt();
 	}
 
+	auto abortBoxArtForInput = []() -> bool {
+		if (!ms().is3DSEnhanced()) return false;
+		return (keysCurrent() & (KEY_LEFT | KEY_RIGHT | KEY_UP | KEY_DOWN | KEY_TOUCH | KEY_L | KEY_R | KEY_A | KEY_B | KEY_X | KEY_Y | KEY_SELECT)) != 0;
+	};
+
 	bool drawnBoxArt = false;
 	if (ms().showBoxArt) {
 		sprintf(boxArtPath, "%s:/_nds/TWiLightMenu/boxart/%s.bmp", sys().isRunFromSD() ? "sd" : "fat", boxArtFilename);
+		if (abortBoxArtForInput()) { boxArtDelay3DS = 0; return; }
 		if (access(boxArtPath, F_OK) != 0) {
 			sprintf(boxArtPath, "%s:/_nds/TWiLightMenu/boxart/%s.png", sys().isRunFromSD() ? "sd" : "fat", boxArtFilename);
+			if (abortBoxArtForInput()) { boxArtDelay3DS = 0; return; }
 		}
 		if (!isDirectory[CURPOS] && (bnrRomType[CURPOS] == 0)) {
 			if (access(boxArtPath, F_OK) != 0) {
 				sprintf(boxArtPath, "%s:/_nds/TWiLightMenu/boxart/%s.bmp", sys().isRunFromSD() ? "sd" : "fat", gameTid[CURPOS]);
+				if (abortBoxArtForInput()) { boxArtDelay3DS = 0; return; }
 			}
 			if (access(boxArtPath, F_OK) != 0) {
 				sprintf(boxArtPath, "%s:/_nds/TWiLightMenu/boxart/%s.png", sys().isRunFromSD() ? "sd" : "fat", gameTid[CURPOS]);
+				if (abortBoxArtForInput()) { boxArtDelay3DS = 0; return; }
 			}
 		}
+		if (abortBoxArtForInput()) { boxArtDelay3DS = 0; return; }
 		drawnBoxArt = tex().drawBoxArt(boxArtPath, (dsiFeatures() && ms().showBoxArt == 2)); // Load box art
 	}
 	if (!drawnBoxArt && ms().is3DSEnhanced()) {
@@ -1032,7 +902,9 @@ void updateBoxArt(void) {
 			clearBoxArt();
 		} else {
 			const bool isBack = (PAGENUM == 0 && backFound && CURPOS == 0);
-			tex().drawGamePreviewCard(CURPOS, isDirectory[CURPOS], isBack, isBack ? "Back" : boxArtFilename);
+			std::string cleanTitle = (!isBack && !isDirectory[CURPOS]) ? getPreviewTitleUtf8(CURPOS) : std::string{};
+			const char *displayTitle = isBack ? "Back" : (cleanTitle.empty() ? boxArtFilename : cleanTitle.c_str());
+			tex().drawGamePreviewCard(CURPOS, isDirectory[CURPOS], isBack, displayTitle);
 		}
 	}
 	boxArtLoaded = true;
@@ -2961,6 +2833,7 @@ bool cannotLaunchMsg(const char *filename, bool gbaBiosMissing = false) {
 bool selectMenu(void) {
 	if (ms().is3DSEnhanced()) {
 		snd().playDialogOpen();
+		snd().setBgmDucked(true);
 		inSelectMenu = true;
 		dbox_showIcon = false;
 		dbox_selectMenu = false;
@@ -2989,7 +2862,13 @@ bool selectMenu(void) {
 		pushOp(2, isDS || (!bothSDandFlashcard() && !hasSlot1)); // Slot-1 / SD Card
 		pushOp(4, false);                              // Open Manual
 		selectMenu3DSCount = count;
-		selectMenu3DSFocus = isDS ? (count > 1 ? 1 : 0) : 0;
+		selectMenu3DSFocus = 0;
+		for (int i = 0; i < selectMenu3DSCount; i++) {
+			if (!selectMenu3DSDisabled[i]) {
+				selectMenu3DSFocus = i;
+				break;
+			}
+		}
 		selectMenu3DSActive = true;
 
 		// Extract localized "(A) Select" right after ", " from STR_SELECT_B_BACK_A_SELECT
@@ -3056,13 +2935,19 @@ bool selectMenu(void) {
 
 			if (pressed & KEY_UP) {
 				snd().playSelect();
-				selectMenu3DSFocus--;
-				if (selectMenu3DSFocus < 0) selectMenu3DSFocus = selectMenu3DSCount - 1;
+				for (int step = 0; step < selectMenu3DSCount; step++) {
+					selectMenu3DSFocus--;
+					if (selectMenu3DSFocus < 0) selectMenu3DSFocus = selectMenu3DSCount - 1;
+					if (!selectMenu3DSDisabled[selectMenu3DSFocus]) break;
+				}
 				redrawText = true;
 			} else if (pressed & KEY_DOWN) {
 				snd().playSelect();
-				selectMenu3DSFocus++;
-				if (selectMenu3DSFocus >= selectMenu3DSCount) selectMenu3DSFocus = 0;
+				for (int step = 0; step < selectMenu3DSCount; step++) {
+					selectMenu3DSFocus++;
+					if (selectMenu3DSFocus >= selectMenu3DSCount) selectMenu3DSFocus = 0;
+					if (!selectMenu3DSDisabled[selectMenu3DSFocus]) break;
+				}
 				redrawText = true;
 			} else if ((pressed & KEY_B) || (pressed & KEY_SELECT)) {
 				snd().playDialogClose();
@@ -3106,6 +2991,7 @@ bool selectMenu(void) {
 					break;
 				case 2:
 					if (REG_SCFG_MC != 0x11 || (io_dldi_data->ioInterface.features & FEATURE_SLOT_GBA)) {
+						snd().setBgmDucked(false);
 						switchDevice();
 						inSelectMenu = false;
 						return true;
@@ -3126,6 +3012,7 @@ bool selectMenu(void) {
 		showdialogbox = false;
 		clearText();
 		updateText(false);
+		snd().setBgmDucked(false);
 		inSelectMenu = false;
 		return false;
 	}
@@ -3622,8 +3509,11 @@ static MoveModeState beginMoveMode3DS(SwitchState scrn, const std::vector<std::v
 		    dirContents[scrn][movingApp].name.c_str(), -1);
 	iconUpdate(dirContents[scrn][movingApp].isDirectory,
 		   dirContents[scrn][movingApp].name.c_str(), -1);
-	movingAppXpos = std::clamp(startTouch.px - 22, -6, SCREEN_WIDTH - 38);
-	movingAppYpos = std::clamp(startTouch.py - 22, -6, SCREEN_HEIGHT - 38);
+	const Grid3DSLayout &L = grid3DSLayout();
+	const int tilePad = (2 * L.tileSize) / 40;
+	const int halfTile = L.tileSize / 2 + tilePad;
+	movingAppXpos = std::clamp(startTouch.px - halfTile, -tilePad, SCREEN_WIDTH - (L.tileSize + tilePad));
+	movingAppYpos = std::clamp(startTouch.py - halfTile, -tilePad, SCREEN_HEIGHT - (L.tileSize + tilePad));
 	snd().playGrab();
 	return {PAGENUM, CURPOS, dirContents[scrn][movingApp]};
 }
@@ -3900,6 +3790,7 @@ static void load3DSHomeSettings() {
 	CIniFile ini(ms().settingsinipath);
 	homeSettingsBrightness = std::clamp(ini.GetInt("3DS_THEME", "BRIGHTNESS", 5), 1, 5);
 	homeSettingsSfxEnabled = ini.GetInt("3DS_THEME", "SOUND_EFFECTS", 1) != 0;
+	grid3DSRows = std::clamp(ini.GetInt("3DS_THEME", "GRID_ROWS", 3), 1, 4);
 	snd().setSfxEnabled(homeSettingsSfxEnabled);
 }
 
@@ -3907,6 +3798,7 @@ static void save3DSHomeSettings() {
 	CIniFile ini(ms().settingsinipath);
 	ini.SetInt("3DS_THEME", "BRIGHTNESS", homeSettingsBrightness);
 	ini.SetInt("3DS_THEME", "SOUND_EFFECTS", homeSettingsSfxEnabled ? 1 : 0);
+	ini.SetInt("3DS_THEME", "GRID_ROWS", std::clamp(grid3DSRows, 1, 4));
 	ini.SaveIniFileModified(ms().settingsinipath);
 }
 
@@ -4184,6 +4076,11 @@ std::string browseForFile(const std::vector<std::string_view> extensionList) {
 				if (ms().is3DSEnhanced()) {
 					// Guarantee rapid D-pad double-taps are never dropped by key repeat state
 					held |= (pressed & (KEY_LEFT | KEY_RIGHT | KEY_UP | KEY_DOWN));
+					// Break immediately on any navigation/action input so SD boxart & ROM checks never block moving!
+					if (held || (pressed & (KEY_TOUCH | KEY_L | KEY_R | KEY_A | KEY_B | KEY_X | KEY_Y | KEY_SELECT))) {
+						touchRead(&touch);
+						break;
+					}
 				}
 				touchRead(&touch);
 
@@ -4216,6 +4113,12 @@ std::string browseForFile(const std::vector<std::string_view> extensionList) {
 						if (!isDSiWare[CURPOS]) {
 							infoCheckTimer++;
 							if (infoCheckTimer == 30) {
+								if (ms().is3DSEnhanced()) {
+									if (keysCurrent() & (KEY_LEFT | KEY_RIGHT | KEY_UP | KEY_DOWN | KEY_TOUCH | KEY_L | KEY_R | KEY_A | KEY_B | KEY_X | KEY_Y | KEY_SELECT)) {
+										infoCheckTimer = 0;
+										break;
+									}
+								}
 								if (!dsiBinariesChecked) {
 									hasDsiBinaries = checkDsiBinaries(dirContents[scrn].at(CURPOS + PAGENUM * pageItems()).name.c_str(), CURPOS);
 								}
@@ -4269,11 +4172,7 @@ std::string browseForFile(const std::vector<std::string_view> extensionList) {
 				updateText(false);
 				buttonArrowTouched[0] = ((keysHeld() & KEY_TOUCH) && touch.py > 171 && touch.px < 19);
 				buttonArrowTouched[1] = ((keysHeld() & KEY_TOUCH) && touch.py > 171 && touch.px > 236);
-				if (ms().is3DSEnhanced())
-					tickGrid3DSSwap(dirContents[scrn]);
 				bgOperations(true);
-				if (ms().is3DSEnhanced())
-					tickGrid3DSSwap(dirContents[scrn]);
 				/*if (REG_SCFG_MC != current_SCFG_MC) {
 					break;
 				}*/
@@ -4325,6 +4224,7 @@ std::string browseForFile(const std::vector<std::string_view> extensionList) {
 					pressed3DSUI = 3;
 					pressed3DSUITimer = 9;
 					if (effectiveScrollCol3DS(ms().secondaryDevice) > 0) {
+						snd().playUiBtn(70);
 						move3DSCursor(CURPOS - L.rows, dirContents[scrn]);
 					} else if (PAGENUM > 0) {
 						if (previousPage(scrn, dirContents)) break;
@@ -4334,6 +4234,7 @@ std::string browseForFile(const std::vector<std::string_view> extensionList) {
 					if (effectiveScrollCol3DS(ms().secondaryDevice) < grid3DSMaxScrollCol(last_used_box)) {
 						pressed3DSUI = 4;
 						pressed3DSUITimer = 9;
+						snd().playUiBtn(185);
 						move3DSCursor(CURPOS + L.rows, dirContents[scrn]);
 					} else if (file_count > (PAGENUM + 1) * pageItems()) {
 						pressed3DSUI = 4;
@@ -4366,11 +4267,7 @@ std::string browseForFile(const std::vector<std::string_view> extensionList) {
 					while (1) {
 						scanKeys();
 						touchRead(&touch);
-						if (ms().is3DSEnhanced())
-							tickGrid3DSSwap(dirContents[scrn]);
 						bgOperations(true);
-						if (ms().is3DSEnhanced())
-							tickGrid3DSSwap(dirContents[scrn]);
 
 						if (!(keysHeld() & KEY_TOUCH))
 							break;
@@ -4405,11 +4302,25 @@ std::string browseForFile(const std::vector<std::string_view> extensionList) {
 							const int newCol = std::clamp((sp + L.pitchX / 2) / L.pitchX, 0, maxCol);
 							if (newCol != grid3DSScrollCol[dev]) {
 								grid3DSScrollCol[dev] = newCol;
+								// Keep CURPOS inside the visible viewport so bottom Manual|Open stays matched.
+								const int visStart = newCol * L.rows;
+								const int visEnd = std::min(last_used_box, visStart + L.cols * L.rows - 1);
+								if (CURPOS < visStart || CURPOS > visEnd) {
+									const int rowKeep = CURPOS % L.rows;
+									const int targetCol = (CURPOS < visStart) ? newCol : (newCol + L.cols - 1);
+									CURPOS = std::clamp(targetCol * L.rows + rowKeep, visStart, visEnd);
+									setSelectedAnimIcon3DS(CURPOS);
+									settingsChanged = true;
+									bannerTextShown = false;
+									boxArtDelay3DS = 0;
+								}
 								snd().playScroll();
 							}
 						} else if (gesture == 2) {
-							movingAppXpos = std::clamp(touch.px - 22, -6, SCREEN_WIDTH - 38);
-							movingAppYpos = std::clamp(touch.py - 22, -6, SCREEN_HEIGHT - 38);
+							const int tilePad = (2 * L.tileSize) / 40;
+							const int halfTile = L.tileSize / 2 + tilePad;
+							movingAppXpos = std::clamp(touch.px - halfTile, -tilePad, SCREEN_WIDTH - (L.tileSize + tilePad));
+							movingAppYpos = std::clamp(touch.py - halfTile, -tilePad, SCREEN_HEIGHT - (L.tileSize + tilePad));
 
 							if (autoScrollDelay > 0)
 								autoScrollDelay--;
@@ -4797,11 +4708,7 @@ std::string browseForFile(const std::vector<std::string_view> extensionList) {
 					while (1) {
 						scanKeys();
 						touchRead(&touch);
-						if (ms().is3DSEnhanced())
-							tickGrid3DSSwap(dirContents[scrn]);
 						bgOperations(true);
-						if (ms().is3DSEnhanced())
-							tickGrid3DSSwap(dirContents[scrn]);
 
 						if (!(keysHeld() & KEY_TOUCH)) {
 							titleboxXspeed = 6;
@@ -5417,8 +5324,12 @@ std::string browseForFile(const std::vector<std::string_view> extensionList) {
 			}
 
 			if ((pressed & KEY_B) && ms().showDirectories) {
-				// Go up a directory
-				if (chdir("..") != 0) {
+				// Avoid chdir("..") at filesystem root
+				char cwdCheck[PATH_MAX] = {0};
+				getcwd(cwdCheck, sizeof(cwdCheck));
+				const char *slash = strchr(cwdCheck, '/');
+				const bool atRoot = (strcmp(cwdCheck, "/") == 0) || (slash && slash[1] == '\0');
+				if (atRoot || chdir("..") != 0) {
 					snd().playWrong();
 					continue;
 				}

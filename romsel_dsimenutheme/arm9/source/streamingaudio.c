@@ -21,6 +21,9 @@ volatile bool fill_requested = false;
 
 volatile u16 fade_counter = FADE_STEPS;
 volatile bool fade_out = false;
+volatile u16 bgmDuckTarget = 256;
+volatile u16 bgmDuckGain = 256;
+static u16 bgmDuckTick = 0;
 
 volatile u32 sample_delay_count = 0;
 
@@ -47,6 +50,9 @@ void resetStreamSettings() {
 
 	fade_counter = FADE_STEPS;
 	fade_out = false;
+	bgmDuckTarget = 256;
+	bgmDuckGain = 256;
+	bgmDuckTick = 0;
 
 	sample_delay_count = 0;
 }
@@ -112,8 +118,16 @@ mm_word on_stream_request(mm_word length, mm_addr dest, mm_stream_formats format
             streaming_buf_ptr = 0;
         }
 
-        // Stream the next sample
-		*target++ = (*(play_stream_buf + streaming_buf_ptr) >> (FADE_STEPS - fade_counter));
+        // Stream the next sample with gentle linear BGM ducking for overlays
+		s16 sample = *(play_stream_buf + streaming_buf_ptr) >> (FADE_STEPS - fade_counter);
+		if (bgmDuckGain != bgmDuckTarget && (++bgmDuckTick & 15) == 0) {
+			if (bgmDuckGain < bgmDuckTarget) bgmDuckGain++;
+			else bgmDuckGain--;
+		}
+		if (bgmDuckGain != 256) {
+			sample = (s16)(((s32)sample * bgmDuckGain) >> 8);
+		}
+		*target++ = sample;
 
         // Copy the next sample that will be played the next time
         // the streaming_buf_ptr is at this location from

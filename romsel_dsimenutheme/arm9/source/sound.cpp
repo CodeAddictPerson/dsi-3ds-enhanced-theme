@@ -44,6 +44,8 @@ extern bool controlTopBright;
 
 extern volatile s16 fade_counter;
 extern volatile bool fade_out;
+extern volatile u16 bgmDuckTarget;
+extern volatile u16 bgmDuckGain;
 
 extern volatile s16* play_stream_buf;
 extern volatile s16* fill_stream_buf;
@@ -112,8 +114,9 @@ void SoundControl::readSfxBank() {
 	size_t sfxDataSize = ftell(soundbank_file);
 	fseek(soundbank_file, 0, SEEK_SET);
 
-	SFX_DATA = new char[sfxDataSize > 0x7D000 ? 0x7D000 : sfxDataSize];
-	fread((void*)SFX_DATA, 1, sfxDataSize, soundbank_file);
+	const size_t allocSize = (sfxDataSize > 0x7D000) ? 0x7D000 : sfxDataSize;
+	SFX_DATA = new char[allocSize];
+	fread((void*)SFX_DATA, 1, allocSize, soundbank_file);
 
 	fclose(soundbank_file);
 
@@ -604,6 +607,19 @@ mm_sfxhand SoundControl::playDialogClose(u8 panning) { if (!sfxDataLoaded || !sf
 mm_sfxhand SoundControl::playUiBtn(u8 panning)       { if (!sfxDataLoaded || !sfxEnabled) return (mm_sfxhand)NULL; if (!sfxHasExtSounds())  return playSelect(panning); snd_uiBtn.panning = panning;       return mmEffectEx(&snd_uiBtn); }
 mm_sfxhand SoundControl::playPageSwitch(u8 panning)  { if (!sfxDataLoaded || !sfxEnabled) return (mm_sfxhand)NULL; if (!sfxHasExtSounds())  return playSwitch(panning); snd_pageSwitch.panning = panning;  return mmEffectEx(&snd_pageSwitch); }
 mm_sfxhand SoundControl::playValueChange(u8 panning) { if (!sfxDataLoaded || !sfxEnabled) return (mm_sfxhand)NULL; if (!sfxHasExtSounds())  return playSelect(panning); snd_valueChange.panning = panning; return mmEffectEx(&snd_valueChange); }
+mm_sfxhand SoundControl::playZoom(bool zoomIn, u8 panning) {
+	if (!sfxDataLoaded || !sfxEnabled) return (mm_sfxhand)NULL;
+	mm_sound_effect &sfx = sfxHasExtSounds() ? snd_uiBtn : snd_select;
+	const mm_hword origRate = sfx.rate;
+	sfx.panning = panning;
+	sfx.rate = zoomIn ? 1160 : 880;
+	const mm_sfxhand h = mmEffectEx(&sfx);
+	sfx.rate = origRate;
+	return h;
+}
+void SoundControl::setBgmDucked(bool ducked) {
+	bgmDuckTarget = ducked ? 96 : 256;
+}
 
 void SoundControl::beginStream() {
 	if (!stream_source || stream_is_playing) return;

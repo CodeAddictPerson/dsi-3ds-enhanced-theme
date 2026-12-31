@@ -22,6 +22,7 @@
 #pragma once
 
 #include <nds/ndstypes.h>
+#include <string>
 #include <string_view>
 
 void getGameInfo(bool isDir, const char* name, int num, bool fromArgv = false);
@@ -37,6 +38,7 @@ void drawIconDirectScaled(int Xpos, int Ypos, int listPos, int sizePx);
 void setSelectedAnimIcon3DS(int listPos);
 void clearSelectedAnimIcon3DS();
 bool getIconPixelsForPreview(int pos, const u8 **outTiles, const u16 **outPal);
+std::string getPreviewTitleUtf8(int pos);
 void execDeferredIconUpdates();
 bool hasPendingIconUpdates();
 void setIconStagingBusy(bool busy);

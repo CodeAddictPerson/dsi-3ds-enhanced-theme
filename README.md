@@ -23,20 +23,20 @@ An unofficial **TWiLight Menu++** mod adding a standalone **`3DS Enhanced`** the
 - **Zoomable 1–4 Row Sculpted Grid + 60 Games/Page:**
   - Switch live between **`3×1`** (`64 px` 2× icons), **`4×2`** (`40 px`), default **`5×3`** (`32 px` 1×), and **`7×4`** (`22 px`) via the top-right **Zoom In / Zoom Out** pill with a smooth **10-frame ease-out morph** transition.
   - Raised 3DS-style plastic keycaps (`box_full`, `box_empty`, `folder`), scaled seafoam-mint pulsing cursor, side scroll arrow tabs, and dynamic rounded tray endcaps (no `↩` back tile clutter — press **`B`** to go up a folder).
-  - **60 permanent `32×32` icon banks** + 1 animated `32×256` bank for the selected DSi-enhanced game (`~90 / 128 KB` Bank A VRAM, `~38 KB` headroom) — giving **locked 60 FPS 1:1 stylus swipe scrolling** across all 60 page items with zero border glitches.
-- **3DS 9.0+ Seamless Top Bar:** Soft satin corner pills (`Home + Wrench` → `SELECT menu`; top-right `Zoom In / Zoom Out`) and clean pastel shortcut icons.
+  - **60 permanent `32×32` icon banks** + 1 animated `32×256` bank for the selected DSi-enhanced game (`~88 / 128 KB` Bank A VRAM, `~40 KB` headroom) — giving **locked 60 FPS 1:1 stylus swipe scrolling** across all 60 page items with zero border glitches, and remembers your preferred zoom level (`GRID_ROWS`).
+- **3DS 9.0+ Seamless Top Bar:** Soft satin corner pills (`Home + Wrench` → `SELECT menu`; top-right `Zoom In / Zoom Out` with distinct pitch clicks) and clean pastel shortcut icons.
 - **Context-Aware Bottom Bar:**
   - Valid game → **`Manual | Open`** (`Manual` opens per-game settings, same as `Y`).
   - Folder / no-Manual / empty slot → seamless full-width **`Open`** bar (0-VRAM glyph mask).
-- **Redesigned `SELECT menu` & Per-Game Settings:** Clean `drawDbox()`-backed modal cards with seafoam focus pills, custom pixel icons, slim scrollbar, and D-pad navigation (plus touch support on `SELECT menu`).
-- **Smooth Box-Art Fade-In & D-pad Hold:** Defers `updateBoxArt()` SD `access()` + PNG decode while D-pad is held (`15` frames / `~250 ms` after release), then fades in box art or a rounded top-screen preview card over 8 ease-out frames.
+- **Redesigned `SELECT menu` & Per-Game Settings:** Clean `drawDbox()`-backed modal cards with seafoam focus pills, custom pixel icons, slim scrollbar, gentle BGM ducking, and full **D-pad + touch support** (including `remapButtons()`).
+- **Smooth Box-Art Fade-In & Non-Blocking Browsing:** Defers `updateBoxArt()` and ROM checks during D-pad/stylus/`L`/`R` navigation (`15` frames / `~250 ms` after release) with live input abort, then fades in box art or a rounded top-screen preview card (with matching icon & clean banner title) over 8 ease-out frames.
 - **Custom 20-Slot Audio System:** Loads optional user-supplied `sfx.bin` from the SD card and falls back cleanly to stock TWiLight Menu++ DSi SFX if missing.
 
 ## Installation (No Coding Required)
 
 > **Tip:** Back up your existing `.srldr` files before replacing them so you can easily revert anytime.
 
-1. Make sure you already have a recent version of **TWiLight Menu++** installed on your SD card (DSi) or flashcard microSD.
+1. Make sure you already have the **latest official version of TWiLight Menu++** installed on your SD card (DSi) or flashcard microSD.
 2. Download the latest **`dsi-3ds-enhanced-theme-*.zip`** from the **[Latest Release](https://github.com/CodeAddictPerson/dsi-3ds-enhanced-theme/releases/latest)**.
 3. **Extract the ZIP directly to the root of your SD card** and choose **Replace** when prompted (it contains the exact `_nds/TWiLightMenu/` folder structure with all 5 `.srldr` files: `dsimenu.srldr`, `settings.srldr`, `main.srldr`, `mainmenu.srldr`, and `imageview.srldr`).
 4. Put the SD card back into your DSi / DSi XL, boot **TWiLight Menu++**, and switch the theme:

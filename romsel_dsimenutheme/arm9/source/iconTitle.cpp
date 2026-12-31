@@ -417,7 +417,7 @@ void convertIconPalette(sNDSBannerExt* ndsBanner) {
 bool getIconPixelsForPreview(int pos, const u8 **outTiles, const u16 **outPal) {
 	if (pos < 0 || pos >= (ms().is3DSEnhanced() ? MAX_PAGE_ITEMS : 40))
 		return false;
-	if (ms().is3DSEnhanced() && grid3DSRows >= 4) {
+	if (ms().is3DSEnhanced()) {
 		if (pos < GRID3DS_VISIBLE) {
 			if (outTiles) *outTiles = pendingTiles[pos];
 			if (outPal) *outPal = pendingPalette[pos];
@@ -440,6 +440,42 @@ bool getIconPixelsForPreview(int pos, const u8 **outTiles, const u16 **outPal) {
 	if (outTiles) *outTiles = pendingTiles[bank];
 	if (outPal) *outPal = pendingPalette[bank];
 	return true;
+}
+
+std::string getPreviewTitleUtf8(int pos) {
+	if (pos < 0 || pos >= (ms().is3DSEnhanced() ? MAX_PAGE_ITEMS : 40))
+		return {};
+	if (!infoFound[pos] || !cachedTitle[pos] || cachedTitle[pos][0] == u'\0')
+		return {};
+	std::string out;
+	out.reserve(64);
+	bool prevSpace = true;
+	for (int i = 0; i < 128 && cachedTitle[pos][i] != u'\0'; i++) {
+		char16_t ch = cachedTitle[pos][i];
+		if (ch == u'\n' || ch == u'\r' || ch == u'\t') {
+			if (!prevSpace && !out.empty()) {
+				out.push_back(' ');
+				prevSpace = true;
+			}
+			continue;
+		}
+		if (ch < 0x80) {
+			out.push_back((char)ch);
+			prevSpace = (ch == ' ');
+		} else if (ch < 0x800) {
+			out.push_back((char)(0xC0 | (ch >> 6)));
+			out.push_back((char)(0x80 | (ch & 0x3F)));
+			prevSpace = false;
+		} else {
+			out.push_back((char)(0xE0 | (ch >> 12)));
+			out.push_back((char)(0x80 | ((ch >> 6) & 0x3F)));
+			out.push_back((char)(0x80 | (ch & 0x3F)));
+			prevSpace = false;
+		}
+	}
+	while (!out.empty() && out.back() == ' ')
+		out.pop_back();
+	return out;
 }
 
 void drawIcon(int Xpos, int Ypos, int num) {
