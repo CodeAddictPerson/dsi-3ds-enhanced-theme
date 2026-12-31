@@ -2,6 +2,19 @@
 
 All notable changes to **dsi-3ds-enhanced-theme** are documented in this file.
 
+## [v1.0.7] — 2026-12-31
+
+Responsiveness & box-art loading release eliminating swallowed/doubled D-pad taps during SD cover decoding and speeding up top-screen cover appearance.
+
+### Fixed
+- **Swallowed / doubled D-pad taps during box-art load (`graphics.h/.cpp`, `ThemeTextures.cpp`, `fileBrowse.cpp`):**
+  - Added a lightweight hardware-IRQ D-pad latch (`boxArtPendingKeys3DS`) inside `vBlankHandler()` so presses made mid-`lodepng::decode()` / `fread()` are never lost.
+  - Aborted cover conversion/copy immediately when input arrives and flushed stale `keysDown()` edges via `scanKeys()` before replaying latched input so 1 tap always equals 1 exact move.
+- **Faster box-art appearance (`fileBrowse.cpp`, `ThemeTextures.cpp`):**
+  - Tuned `boxArtDelay3DS` to the ergonomic sweet spot of **`10` frames (`~167 ms`)** (down from `15` / `~250 ms`).
+  - Reordered SD cover lookups to check **`TID.png` → `filename.png` → `TID.bmp` → `filename.bmp`** first to skip wasted lookups for `.png` covers.
+  - Replaced `1,024` single-byte `fread()` calls for 8-bit BMP palettes with a single `1024`-byte `fread()`.
+
 ## [v1.0.6] — 2026-12-31
 
 Bugfix & polish release fixing wrong preview-card icons for slots `15–59` on `1–3`-row views, adding clean preview-card titles, non-blocking browsing, zoom persistence, audio polish, and stylus touch support inside per-game settings.

@@ -143,6 +143,8 @@ static const u16 kZoomEase[ZOOM_ANIM_FRAMES + 1] = {
 int grid3DSScrollCol[2] = {0, 0};
 int grid3DSScrollPx[2] = {0, 0};
 volatile int pendingScrollCol3DS = -1;
+volatile bool boxArtLoading3DS = false;
+volatile u32 boxArtPendingKeys3DS = 0;
 bool grid3DSScrollDrag = false;
 static int cursor3DSDrawX = GRID3DS_ORIGIN_X;
 static int cursor3DSDrawY = GRID3DS_ORIGIN_Y;
@@ -1066,6 +1068,9 @@ static void drawHomeSettingsSheet() {
 }
 
 void vBlankHandler() {
+	if (ms().is3DSEnhanced() && boxArtLoading3DS) {
+		boxArtPendingKeys3DS |= (keysCurrent() & (KEY_LEFT | KEY_RIGHT | KEY_UP | KEY_DOWN));
+	}
 	execQueue();		   // Execute any actions queued during last vblank.
 	execDeferredIconUpdates(); // Update any icons queued during last vblank.
 	loadDeferredIconPalettes();

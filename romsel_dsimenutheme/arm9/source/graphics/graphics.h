@@ -60,6 +60,8 @@ extern int zoomAnimFromScrollPx;
 extern int grid3DSScrollCol[2];
 extern int grid3DSScrollPx[2];
 extern volatile int pendingScrollCol3DS;
+extern volatile bool boxArtLoading3DS;
+extern volatile u32 boxArtPendingKeys3DS;
 extern bool grid3DSScrollDrag;
 extern bool cursor3DSSnap;
 extern int pressed3DSUI;      // 0=none, 1=Manual, 2=Open, 3=LeftArrow, 4=RightArrow, 5=Tile, 6=ZoomIn, 7=ZoomOut

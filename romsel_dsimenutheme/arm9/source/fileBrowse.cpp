@@ -636,6 +636,7 @@ static void move3DSCursor(int newPos, const std::vector<DirEntry> &entries) {
 	bannerTextShown = false;
 	edgeBumpSoundPlayed = false;
 	boxArtDelay3DS = 0;
+	boxArtPendingKeys3DS = 0;
 
 	if (boxArtLoaded) {
 		if (!rocketVideo_topVisible || (ms().is3DSEnhanced() && !rotatingCubesLoaded))
@@ -860,7 +861,7 @@ void updateBoxArt(void) {
 			boxArtDelay3DS = 0;
 			return;
 		}
-		if (boxArtDelay3DS < 15) {
+		if (boxArtDelay3DS < 10) {
 			boxArtDelay3DS++;
 			return;
 		}
@@ -878,24 +879,61 @@ void updateBoxArt(void) {
 
 	bool drawnBoxArt = false;
 	if (ms().showBoxArt) {
-		sprintf(boxArtPath, "%s:/_nds/TWiLightMenu/boxart/%s.bmp", sys().isRunFromSD() ? "sd" : "fat", boxArtFilename);
-		if (abortBoxArtForInput()) { boxArtDelay3DS = 0; return; }
-		if (access(boxArtPath, F_OK) != 0) {
-			sprintf(boxArtPath, "%s:/_nds/TWiLightMenu/boxart/%s.png", sys().isRunFromSD() ? "sd" : "fat", boxArtFilename);
-			if (abortBoxArtForInput()) { boxArtDelay3DS = 0; return; }
-		}
-		if (!isDirectory[CURPOS] && (bnrRomType[CURPOS] == 0)) {
-			if (access(boxArtPath, F_OK) != 0) {
-				sprintf(boxArtPath, "%s:/_nds/TWiLightMenu/boxart/%s.bmp", sys().isRunFromSD() ? "sd" : "fat", gameTid[CURPOS]);
+		const char *drv = sys().isRunFromSD() ? "sd" : "fat";
+		bool foundPath = false;
+		if (ms().is3DSEnhanced()) {
+			// Check PNG first (TwilightBoxart default) and TID first for NDS games to cut SD lookups.
+			if (!isDirectory[CURPOS] && (bnrRomType[CURPOS] == 0) && gameTid[CURPOS][0] != 0) {
+				sprintf(boxArtPath, "%s:/_nds/TWiLightMenu/boxart/%s.png", drv, gameTid[CURPOS]);
 				if (abortBoxArtForInput()) { boxArtDelay3DS = 0; return; }
+				foundPath = (access(boxArtPath, F_OK) == 0);
 			}
-			if (access(boxArtPath, F_OK) != 0) {
-				sprintf(boxArtPath, "%s:/_nds/TWiLightMenu/boxart/%s.png", sys().isRunFromSD() ? "sd" : "fat", gameTid[CURPOS]);
+			if (!foundPath) {
+				sprintf(boxArtPath, "%s:/_nds/TWiLightMenu/boxart/%s.png", drv, boxArtFilename);
 				if (abortBoxArtForInput()) { boxArtDelay3DS = 0; return; }
+				foundPath = (access(boxArtPath, F_OK) == 0);
+			}
+			if (!foundPath && !isDirectory[CURPOS] && (bnrRomType[CURPOS] == 0) && gameTid[CURPOS][0] != 0) {
+				sprintf(boxArtPath, "%s:/_nds/TWiLightMenu/boxart/%s.bmp", drv, gameTid[CURPOS]);
+				if (abortBoxArtForInput()) { boxArtDelay3DS = 0; return; }
+				foundPath = (access(boxArtPath, F_OK) == 0);
+			}
+			if (!foundPath) {
+				sprintf(boxArtPath, "%s:/_nds/TWiLightMenu/boxart/%s.bmp", drv, boxArtFilename);
+				if (abortBoxArtForInput()) { boxArtDelay3DS = 0; return; }
+				foundPath = (access(boxArtPath, F_OK) == 0);
+			}
+		} else {
+			sprintf(boxArtPath, "%s:/_nds/TWiLightMenu/boxart/%s.bmp", drv, boxArtFilename);
+			foundPath = (access(boxArtPath, F_OK) == 0);
+			if (!foundPath) {
+				sprintf(boxArtPath, "%s:/_nds/TWiLightMenu/boxart/%s.png", drv, boxArtFilename);
+				foundPath = (access(boxArtPath, F_OK) == 0);
+			}
+			if (!foundPath && !isDirectory[CURPOS] && (bnrRomType[CURPOS] == 0)) {
+				sprintf(boxArtPath, "%s:/_nds/TWiLightMenu/boxart/%s.bmp", drv, gameTid[CURPOS]);
+				foundPath = (access(boxArtPath, F_OK) == 0);
+				if (!foundPath) {
+					sprintf(boxArtPath, "%s:/_nds/TWiLightMenu/boxart/%s.png", drv, gameTid[CURPOS]);
+					foundPath = (access(boxArtPath, F_OK) == 0);
+				}
 			}
 		}
 		if (abortBoxArtForInput()) { boxArtDelay3DS = 0; return; }
-		drawnBoxArt = tex().drawBoxArt(boxArtPath, (dsiFeatures() && ms().showBoxArt == 2)); // Load box art
+		if (foundPath) {
+			if (ms().is3DSEnhanced()) {
+				boxArtPendingKeys3DS = 0;
+				boxArtLoading3DS = true;
+			}
+			drawnBoxArt = tex().drawBoxArt(boxArtPath, (dsiFeatures() && ms().showBoxArt == 2)); // Load box art
+			if (ms().is3DSEnhanced()) {
+				boxArtLoading3DS = false;
+				if (boxArtPendingKeys3DS) {
+					boxArtDelay3DS = 0;
+					return;
+				}
+			}
+		}
 	}
 	if (!drawnBoxArt && ms().is3DSEnhanced()) {
 		if (CURPOS >= spawnedtitleboxes) {
@@ -4089,6 +4127,16 @@ std::string browseForFile(const std::vector<std::string_view> extensionList) {
 					boxArtFilename = dirContents[scrn].at(CURPOS + PAGENUM * pageItems()).name.c_str();
 				}
 				updateBoxArt();
+				if (ms().is3DSEnhanced() && boxArtPendingKeys3DS) {
+					const int oldIE = enterCriticalSection();
+					const u32 latched = boxArtPendingKeys3DS;
+					boxArtPendingKeys3DS = 0;
+					leaveCriticalSection(oldIE);
+					// Flush the stale keysDown() edge for this exact press so it never double-moves!
+					scanKeys();
+					held = latched;
+					break;
+				}
 				if (ms().theme < 4 || ms().is3DSEnhanced()) {
 					while (dboxInFrame) {
 						bgOperations(true);

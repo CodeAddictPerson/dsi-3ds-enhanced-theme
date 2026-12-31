@@ -29,7 +29,7 @@ An unofficial **TWiLight Menu++** mod adding a standalone **`3DS Enhanced`** the
   - Valid game → **`Manual | Open`** (`Manual` opens per-game settings, same as `Y`).
   - Folder / no-Manual / empty slot → seamless full-width **`Open`** bar (0-VRAM glyph mask).
 - **Redesigned `SELECT menu` & Per-Game Settings:** Clean `drawDbox()`-backed modal cards with seafoam focus pills, custom pixel icons, slim scrollbar, gentle BGM ducking, and full **D-pad + touch support** (including `remapButtons()`).
-- **Smooth Box-Art Fade-In & Non-Blocking Browsing:** Defers `updateBoxArt()` and ROM checks during D-pad/stylus/`L`/`R` navigation (`15` frames / `~250 ms` after release) with live input abort, then fades in box art or a rounded top-screen preview card (with matching icon & clean banner title) over 8 ease-out frames.
+- **Smooth Box-Art Fade-In & Non-Blocking Browsing:** Defers `updateBoxArt()` and ROM checks during D-pad/stylus/`L`/`R` navigation (`10` frames / `~167 ms` after release) with IRQ D-pad latching and live abort, prioritizes `.png`/`TID` cover lookups, then fades in box art or a rounded top-screen preview card (with matching icon & clean banner title) over 8 ease-out frames.
 - **Custom 20-Slot Audio System:** Loads optional user-supplied `sfx.bin` from the SD card and falls back cleanly to stock TWiLight Menu++ DSi SFX if missing.
 
 ## Installation (No Coding Required)

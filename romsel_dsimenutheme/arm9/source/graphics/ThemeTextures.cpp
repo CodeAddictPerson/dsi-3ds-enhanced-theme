@@ -1255,6 +1255,8 @@ bool ThemeTextures::drawBoxArt(const char *filename, bool inMem) {
 	return drawBoxArtPng(filename, useMem);
 }
 
+extern volatile u32 boxArtPendingKeys3DS;
+
 bool ThemeTextures::drawBoxArtBmp(const char *filename, bool inMem) {
 	logPrint("drawBoxArtBmp\n");
 
@@ -1356,12 +1358,12 @@ bool ThemeTextures::drawBoxArtBmp(const char *filename, bool inMem) {
 				fileMem++;
 			}
 		} else {
+			u8 palRaw[1024];
+			fread(palRaw, 1, sizeof(palRaw), file);
 			for (int i = 0; i < 256; i++) {
-				u8 unk = 0;
-				fread(&pixelBufferB[i], 1, 1, file);
-				fread(&pixelBufferG[i], 1, 1, file);
-				fread(&pixelBufferR[i], 1, 1, file);
-				fread(&unk, 1, 1, file);
+				pixelBufferB[i] = palRaw[i * 4 + 0];
+				pixelBufferG[i] = palRaw[i * 4 + 1];
+				pixelBufferR[i] = palRaw[i * 4 + 2];
 			}
 		}
 
@@ -1388,6 +1390,14 @@ bool ThemeTextures::drawBoxArtBmp(const char *filename, bool inMem) {
 		return false;
 	}
 	if (!inMem) fclose(file);
+
+	if (ms().is3DSEnhanced() && boxArtPendingKeys3DS) {
+		if (image) delete[] image;
+		if (image16) delete[] image16;
+		delete[] bmpImageBuffer;
+		if (boxArtColorDeband) delete[] bmpImageBuffer2;
+		return false;
+	}
 
 	int x = 0;
 	int y = boxArtHeight-1;
@@ -1498,6 +1508,9 @@ bool ThemeTextures::drawBoxArtPng(const char *filename, bool inMem) {
 		lodepng::decode(image, imageWidth, imageHeight, (unsigned char*)boxArtCache+(CURPOS*0xB000), 0xB000);
 	} else {
 		lodepng::decode(image, imageWidth, imageHeight, filename);
+	}
+	if (ms().is3DSEnhanced() && boxArtPendingKeys3DS) {
+		return false;
 	}
 	bool alternatePixel = false;
 	bool alternatePixel2 = false;
