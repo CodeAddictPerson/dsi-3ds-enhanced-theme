@@ -2,6 +2,15 @@
 
 All notable changes to **dsi-3ds-enhanced-theme** are documented in this file.
 
+## [v1.0.9] — 2026-12-31
+
+Hotfix eliminating the remaining `2×` D-pad double-move bug when pressing a direction mid-box-art decode in the **3DS Enhanced** theme (`THEME = 7`).
+
+### Fixed
+- **Stale `keysrepeat` double-move after IRQ D-pad latch (`fileBrowse.cpp`):**
+  - `libnds` `scanKeys()` populates `keysrepeat` on a fresh press and only `keysDownRepeat()` / `keysSetRepeat()` clears it. After replaying a latched press from `boxArtPendingKeys3DS`, the stale `keysrepeat` fired again on the next frame and moved the cursor twice.
+  - Explicitly called `keysSetRepeat(15, 5)`, `(void)keysDown()`, and `(void)keysDownRepeat()` (plus `pressed = 0`) right after `scanKeys()` so 1 tap always moves exactly 1 slot while preserving normal hold-to-repeat after 15 frames.
+
 ## [v1.0.8] — 2026-12-31
 
 Visual accuracy & pixel-symmetry polish release for the **3DS Enhanced** theme (`THEME = 7`), fixing cropped icon borders, asymmetric edge scaling, and tile keycap centering across all zoom levels.

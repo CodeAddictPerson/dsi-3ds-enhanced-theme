@@ -4132,8 +4132,13 @@ std::string browseForFile(const std::vector<std::string_view> extensionList) {
 					const u32 latched = boxArtPendingKeys3DS;
 					boxArtPendingKeys3DS = 0;
 					leaveCriticalSection(oldIE);
-					// Flush the stale keysDown() edge for this exact press so it never double-moves!
+					// Sync libnds key state AND explicitly clear keysrepeat + reset hold delay:
+					// scanKeys() SETS keysrepeat on a new press and only keysDownRepeat()/keysSetRepeat() clears it!
 					scanKeys();
+					keysSetRepeat(15, 5);
+					(void)keysDown();
+					(void)keysDownRepeat();
+					pressed = 0;
 					held = latched;
 					break;
 				}
